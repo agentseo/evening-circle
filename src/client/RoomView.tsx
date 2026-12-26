@@ -1,8 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
-import { LIMITS, type Moment } from '../shared/protocol.ts'
+import { LIMITS, type Moment, type SharedMarks } from '../shared/protocol.ts'
 import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
-import { type Entry, keepCircle, updateEntry, useDiary } from './diary.ts'
+import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
 import { Field, type Mood } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
@@ -57,24 +57,28 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   useEffect(() => {
     if (online && wantsLight.current && !lit) send({ type: 'light' })
   }, [online, lit, send])
-  const circleId = room?.circle.id ?? null
+  const myEntry = room && entryId(room.circle.id, room.me.id)
   const diary = useDiary()
-  const entry = diary.entries.find((e) => e.circleId === circleId)
+  const entry = diary.entries.find((e) => e.id === myEntry)
   useEffect(() => {
     if (room && lit) keepCircle(room.circle, room.me.id, room.moments)
   }, [room, lit])
   const ended = entry?.endedAt ?? null
+  const agreed = useSharedMarks(entry)
   const goodNight = useCallback(() => {
-    if (circleId && ended === null) updateEntry(circleId, { endedAt: now() })
+    if (myEntry && ended === null) updateEntry(myEntry, { endedAt: now() })
     setLeaving(true)
     ring(130, 0.16)
     navigator.vibrate?.(60)
-  }, [now, circleId, ended])
+  }, [now, myEntry, ended])
   // Leaving is instant here. The others learn about it as soon as there is a connection.
   useEffect(() => {
-    if (leaving && online && lit && !out) send({ type: 'goodnight' })
-  }, [leaving, online, lit, out, send])
-  useCountedMarks(online && !leaving && phase === 'farewell' && lit && !out, entry, send)
+    if (leaving && online && lit && !out) send({ type: 'goodnight', marks: agreed })
+  }, [leaving, online, lit, out, agreed, send])
+  useEffect(() => {
+    if (online && phase === 'farewell' && lit && !out && !leaving && agreed !== undefined)
+      send({ type: 'marks', marks: agreed })
+  }, [online, phase, lit, out, leaving, agreed, send])
   useFaceDown(phase === 'farewell' && lit && !out, goodNight)
 
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
@@ -162,7 +166,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
               <Marks
                 label={words.marks.before}
                 value={entry.before}
-                onChange={(before) => updateEntry(entry.circleId, { before })}
+                onChange={(before) => updateEntry(entry.id, { before })}
               />
             )}
             {!diary.kept && <p className="aside">{words.diary.notKept}</p>}
@@ -267,14 +271,14 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 <Marks
                   label={words.marks.after}
                   value={entry.after}
-                  onChange={(after) => updateEntry(entry.circleId, { after })}
+                  onChange={(after) => updateEntry(entry.id, { after })}
                 />
                 <label className="text-field">
                   {words.diary.takingQuestion}
                   <input
                     value={entry.taking}
                     maxLength={LIMITS.taking}
-                    onChange={(event) => updateEntry(entry.circleId, { taking: event.target.value })}
+                    onChange={(event) => updateEntry(entry.id, { taking: event.target.value })}
                   />
                 </label>
               </>
@@ -287,8 +291,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
               <label className="check aside">
                 <input
                   type="checkbox"
-                  checked={entry.counted}
-                  onChange={(event) => updateEntry(entry.circleId, { counted: event.target.checked })}
+                  checked={entry.counted === true}
+                  onChange={(event) => updateEntry(entry.id, { counted: event.target.checked })}
                 />
                 {words.marks.count}
               </label>
@@ -457,18 +461,13 @@ function useBells(phase: Phase | null, active: boolean): void {
   }, [phase, active])
 }
 
-/** Sends the two answers only while the person agrees, and takes them back when they change their mind. */
-function useCountedMarks(active: boolean, entry: Entry | undefined, send: Props['send']): void {
-  const { before = null, after = null, counted = false } = entry ?? {}
-  const sent = useRef(false)
-  useEffect(() => {
-    if (!active) return
-    if (counted && before !== null && after !== null) {
-      sent.current = send({ type: 'marks', marks: { before, after } })
-    } else if (sent.current) {
-      sent.current = !send({ type: 'marks', marks: null })
-    }
-  }, [active, before, after, counted, send])
+/** What the server may know: nothing was ever agreed (undefined), consent was taken back (null), or the two marks. */
+function useSharedMarks(entry: Entry | undefined): SharedMarks | undefined {
+  const { before = null, after = null, counted = null } = entry ?? {}
+  return useMemo(() => {
+    if (counted === null) return undefined
+    return counted && before !== null && after !== null ? { before, after } : null
+  }, [before, after, counted])
 }
 
 const RECENT_MS = 20_000

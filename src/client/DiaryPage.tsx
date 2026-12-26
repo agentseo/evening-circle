@@ -23,14 +23,14 @@ export function DiaryPage({ onBack }: { onBack: () => void }) {
       {entries
         .toSorted((a, b) => b.startedAt - a.startedAt)
         .map((entry) => (
-          <article key={entry.circleId} className="entry">
+          <article key={entry.id} className="entry">
             <h2>{titleOf(entry)}</h2>
             <Told entry={entry} />
             <Morning entry={entry} />
             <Remove
               label={words.diary.remove}
               question={words.diary.removeSure}
-              onRemove={() => removeEntry(entry.circleId)}
+              onRemove={() => removeEntry(entry.id)}
             />
           </article>
         ))}
@@ -80,7 +80,7 @@ export function Morning({ entry }: { entry: Entry }) {
         value={entry.morning}
         rows={2}
         maxLength={LIMITS.note}
-        onChange={(event) => updateEntry(entry.circleId, { morning: event.target.value })}
+        onChange={(event) => updateEntry(entry.id, { morning: event.target.value })}
       />
     </label>
   )

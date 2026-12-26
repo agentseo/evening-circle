@@ -191,11 +191,7 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
     if (!mine || !allowed || !room || !track) return
     let stopped = false
     room.localParticipant.publishTrack(track).then(
-      () => {
-        if (stopped) return
-        send({ type: 'micOpen' })
-        setOpen(true)
-      },
+      () => !stopped && setOpen(true),
       () => !stopped && putDown(),
     )
     return () => {
@@ -203,7 +199,12 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
       setOpen(false)
       void room.localParticipant.unpublishTrack(track).catch(() => undefined)
     }
-  }, [mine, allowed, room, track, send, putDown])
+  }, [mine, allowed, room, track, putDown])
+
+  // Said again after a reconnection: otherwise the server would think the microphone never opened.
+  useEffect(() => {
+    if (online && mine && open) send({ type: 'micOpen' })
+  }, [online, mine, open, send])
 
   const spokeAt = useRef(0)
   const checkedAt = useRef(0)

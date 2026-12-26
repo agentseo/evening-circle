@@ -9,6 +9,7 @@ import {
   type Person,
   type RoomError,
   type ServerMessage,
+  type SharedMarks,
   cleanMoment,
   hasLink,
 } from '../shared/protocol.ts'
@@ -148,7 +149,11 @@ export class Room {
     }
     // Letting go must always work, however busy the connection has been.
     if (message.type === 'releaseMic') return this.#mic?.release(personId)
-    if (message.type === 'goodnight') return this.#goodNight(member)
+    if (message.type === 'marks') return this.#count(member, message.marks)
+    if (message.type === 'goodnight') {
+      if (message.marks !== undefined) this.#count(member, message.marks)
+      return this.#goodNight(member)
+    }
     member.recent = member.recent.filter((at) => now - at < RATE.windowMs)
     if (member.recent.length >= RATE.messages) return this.#refuse(member, 'slow-down')
     member.recent.push(now)
@@ -164,10 +169,6 @@ export class Room {
         return this.#takeMic(member)
       case 'micOpen':
         return this.#mic?.opened(personId)
-      case 'marks':
-        if (this.phase === 'farewell' && present(member))
-          member.calmer = message.marks && message.marks.after > message.marks.before
-        return
     }
   }
 
@@ -316,6 +317,10 @@ export class Room {
     member.heard.add(momentId)
     const author = this.#members.get(moment.personId)
     if (author && present(author)) author.connection?.send({ type: 'heard' })
+  }
+
+  #count(member: Member, marks: SharedMarks): void {
+    if (this.phase === 'farewell' && present(member)) member.calmer = marks && marks.after > marks.before
   }
 
   #goodNight(member: Member): void {

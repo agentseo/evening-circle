@@ -12,13 +12,13 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 ## An evening
 
 1. **Join.** Pick a name and agree to the rules: speak about yourself, don't interrupt, don't advise.
-   No account and nothing to install. Your calendar reminds you 15 minutes before.
+   No account and nothing to install. Add the circle to your calendar and it reminds you 15 minutes before.
 2. **Light your lamp.** Hold it for two seconds: "Your day is done."
 3. **Silence.** Two minutes, breathing with the light.
 4. **The circle.** One microphone lies in the middle. Whoever wants it takes it, for ten seconds or for
    five minutes. You can also write, or just listen.
 5. **Good night.** Two short questions, brush your teeth, phone face down. The lamp goes out.
-6. **Morning.** Your diary already holds your own words from the evening. Add what stayed with you.
+6. **Morning.** Your diary already holds what you wrote in the evening. Add what stayed with you.
 
 [Why these steps: the research behind them, and its limits](docs/why.md)
 
@@ -55,13 +55,18 @@ environment variables:
 
 Phones allow the microphone only over HTTPS.
 
+On a server with Docker, put the same variables in `.env` next to `docker-compose.yml` and run
+`docker-compose up -d --build`. The app listens on `127.0.0.1:4300`; a web server in front must add HTTPS
+and pass on `Host`, `X-Forwarded-For` and WebSocket upgrades.
+
 ## How it works
 
 One Node process serves the page, the API and the room; React draws the page. The hard part is
 keeping one shared microphone honest on unreliable phones:
 
 - The first tap wins. The microphone is shown as free only after LiveKit confirms that nobody can speak.
-- It comes back by itself after 30 seconds of silence, a lost connection or a closed page.
+- It comes back by itself after 30 seconds of silence, a lost connection or a closed page. If a browser
+  can't measure silence, it asks every five minutes instead.
 - A restart in the middle of a circle keeps the lamps and the timing, and takes back every right to speak.
 - The farewell waits for the last speaker, up to 30 minutes from the start.
 

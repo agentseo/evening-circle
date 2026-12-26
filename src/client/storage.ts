@@ -6,13 +6,17 @@ export interface Session {
 /** Private windows can refuse storage. The circle still works, it just can't survive a reload. */
 export function slot<T>(name: string) {
   return {
-    read(): T | null {
+    /** Undefined when the browser refuses, null when nothing is there. */
+    load(): T | null | undefined {
       try {
         const raw = localStorage.getItem(name)
         return raw ? (JSON.parse(raw) as T) : null
       } catch {
-        return null
+        return undefined
       }
+    },
+    read(): T | null {
+      return this.load() ?? null
     },
     /** False when the browser refuses to keep it. */
     write(value: T | null): boolean {

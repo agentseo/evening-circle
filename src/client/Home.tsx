@@ -94,6 +94,7 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
 }
 
 function LastNight({ entry }: { entry: Entry }) {
+  const { kept } = useDiary()
   return (
     <aside className="last-night">
       <h2>{words.diary.lastNight}</h2>
@@ -103,6 +104,7 @@ function LastNight({ entry }: { entry: Entry }) {
         </p>
       )}
       <Morning entry={entry} />
+      {!kept && <p className="error">{words.diary.notKept}</p>}
     </aside>
   )
 }

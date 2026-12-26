@@ -147,6 +147,7 @@ try {
   await shot(ana, '8-farewell')
   await niran.page.getByRole('button', { name: 'Almost calm' }).click()
   await niran.page.getByLabel('Count my two answers').check()
+  await niran.page.waitForTimeout(300)
   await niran.page.getByLabel('What are you taking with you?').fill('Half a thou')
   await shot(niran, '8-farewell')
   for (const { page } of [ana, niran]) {

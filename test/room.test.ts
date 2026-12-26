@@ -305,6 +305,18 @@ test('only counts remain of how people felt, and only of those who agreed to the
   assert.deepEqual([totals?.answered, totals?.calmer], [2, 1])
 })
 
+test('consent taken back while offline is respected, even after too many messages', () => {
+  const { store, circle, room, at, enter } = setup()
+  const ana = enter('Ana')
+  room.handle(ana.id, { type: 'light' })
+  at(18)
+  room.handle(ana.id, { type: 'marks', marks: { before: 1, after: 5 } })
+  for (let i = 0; i < 40; i++) room.handle(ana.id, { type: 'heard', momentId: 'none' })
+  room.handle(ana.id, { type: 'goodnight', marks: null })
+  room.end()
+  assert.equal(store.totals(circle.id)?.answered, 0)
+})
+
 test('a practice circle starts with the first lamp', () => {
   const clock = { now: start }
   const store = new Store(':memory:')

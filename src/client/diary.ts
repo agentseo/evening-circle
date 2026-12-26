@@ -5,13 +5,13 @@ import { words } from './words.ts'
 
 /** One circle, in this person's own words. It never leaves this device by itself. */
 export interface Entry {
-  circleId: string
+  id: string
   practice: boolean
   startedAt: number
   before: Mark | null
   after: Mark | null
-  /** Agreed to add the two marks to the common count. */
-  counted: boolean
+  /** Agreed to add the two marks to the common count, or took it back. Null: never touched. */
+  counted: boolean | null
   shared: { id: string; text: string }[]
   taking: string
   /** When they put out their lamp. The end of the day, not the beginning of sleep. */
@@ -23,12 +23,13 @@ const HOUR = 60 * 60_000
 const saved = slot<Entry[]>('circle.diary')
 const listeners = new Set<() => void>()
 /** Stays usable until the page closes even if the browser refuses to keep anything. */
-let entries: Entry[] = load() ?? []
+let entries: Entry[] = load([])
 let kept = saved.write(entries)
 
-function load(): Entry[] | null {
-  const value = saved.read()
-  return Array.isArray(value) ? value : null
+function load(otherwise: Entry[]): Entry[] {
+  const value = saved.load()
+  if (value === null) return []
+  return Array.isArray(value) ? value : otherwise
 }
 
 function store(next: Entry[]): void {
@@ -38,7 +39,7 @@ function store(next: Entry[]): void {
 }
 
 /** Another tab may have written since: while the storage works, it is what counts. */
-const latest = () => (kept ? (load() ?? []) : entries)
+const latest = () => (kept ? load(entries) : entries)
 
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', () => {
@@ -47,18 +48,22 @@ if (typeof window !== 'undefined') {
   })
 }
 
+/** Two people may share a browser, so an entry belongs to one person in one circle. */
+export const entryId = (circleId: string, personId: string) => `${circleId}.${personId}`
+
 /** Opens the entry when a lamp is lit, and adds what this person wrote to the circle. Never anyone else's words. */
 export function keepCircle(circle: CircleInfo, meId: string, moments: Moment[]): void {
   if (circle.startsAt === null) return
   const all = latest()
-  const before = all.find((e) => e.circleId === circle.id)
+  const id = entryId(circle.id, meId)
+  const before = all.find((e) => e.id === id)
   const entry: Entry = before ?? {
-    circleId: circle.id,
+    id,
     practice: circle.kind === 'practice',
     startedAt: circle.startsAt,
     before: null,
     after: null,
-    counted: false,
+    counted: null,
     shared: [],
     taking: '',
     endedAt: null,
@@ -66,16 +71,16 @@ export function keepCircle(circle: CircleInfo, meId: string, moments: Moment[]):
   }
   const mine = moments.filter((m) => m.personId === meId && !entry.shared.some((s) => s.id === m.id))
   if (before && mine.length === 0) return
-  const shared = [...entry.shared, ...mine.map(({ id, text }) => ({ id, text }))]
+  const shared = [...entry.shared, ...mine.map((m) => ({ id: m.id, text: m.text }))]
   store([...all.filter((e) => e !== before), { ...entry, shared }])
 }
 
-export function updateEntry(circleId: string, change: Partial<Entry>): void {
-  store(latest().map((e) => (e.circleId === circleId ? { ...e, ...change } : e)))
+export function updateEntry(id: string, change: Partial<Entry>): void {
+  store(latest().map((e) => (e.id === id ? { ...e, ...change } : e)))
 }
 
-export function removeEntry(circleId: string): void {
-  store(latest().filter((e) => e.circleId !== circleId))
+export function removeEntry(id: string): void {
+  store(latest().filter((e) => e.id !== id))
 }
 
 export const clearDiary = () => store([])

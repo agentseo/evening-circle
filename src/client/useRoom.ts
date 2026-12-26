@@ -122,6 +122,7 @@ export function useRoom(session: Session | null) {
         ws.send(
           JSON.stringify({ type: 'join', key: session.key, tab: tab.current, returning } satisfies ClientMessage),
         )
+        returning = true
         ping()
       }
       ws.onmessage = (event) => {
@@ -129,7 +130,6 @@ export function useRoom(session: Session | null) {
         lastAnswer = Date.now()
         if (message.type === 'state') {
           failures = 0
-          returning = true
           offset.current = message.now - Date.now()
         }
         if (message.type === 'pong') {

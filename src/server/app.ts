@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
-import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, cleanName, hasLink } from '../shared/protocol.ts'
+import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import type { Store } from './store.ts'
 import type { Voice } from './voice.ts'
@@ -177,6 +177,12 @@ function sameOrigin(request: IncomingMessage): boolean {
 
 const isMark = (value: unknown): value is Mark => MARKS.some((mark) => mark === value)
 
+function parseMarks(value: unknown): SharedMarks | undefined {
+  if (value === null) return null
+  const { before, after } = (value ?? {}) as Record<string, unknown>
+  return isMark(before) && isMark(after) ? { before, after } : undefined
+}
+
 function parse(raw: string): ClientMessage | null {
   let value: unknown
   try {
@@ -198,17 +204,17 @@ function parse(raw: string): ClientMessage | null {
     case 'heard':
       return typeof m.momentId === 'string' ? { type: 'heard', momentId: m.momentId } : null
     case 'marks': {
-      if (m.marks === null) return { type: 'marks', marks: null }
-      const { before, after } = (m.marks ?? {}) as Record<string, unknown>
-      return isMark(before) && isMark(after) ? { type: 'marks', marks: { before, after } } : null
+      const marks = parseMarks(m.marks)
+      return marks === undefined ? null : { type: 'marks', marks }
     }
+    case 'goodnight':
+      return { type: 'goodnight', marks: parseMarks(m.marks) }
     case 'ping':
       return typeof m.t === 'number' ? { type: 'ping', t: m.t } : null
     case 'light':
     case 'takeMic':
     case 'micOpen':
     case 'releaseMic':
-    case 'goodnight':
       return { type: m.type }
     default:
       return null

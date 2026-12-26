@@ -21,6 +21,16 @@ phone face down.
 a person ends their day, not when they fall asleep. And we do ask people to use a phone in the
 evening, for twenty minutes, to stop using it afterwards.
 
+## Silence: a pause between the day and the night
+
+- A 2024 review brings together studies of meditation, prayer and yoga with stress biology. It proposes
+  that such practices signal safety, and the body moves from spending energy on stress to
+  restoring itself [14].
+
+*In the circle:* two minutes of shared silence, breathing with the light, before anyone speaks.
+
+*Limits:* [14] offers a model, not a test of it, and says nothing about two minutes being enough.
+
 ## Company: people are good for us, strangers included
 
 - Across 148 studies and 308,849 people, those with stronger social relationships were 50% more
@@ -37,6 +47,8 @@ evening, for twenty minutes, to stop using it afterwards.
 
 - Strangers who had deeper conversations felt less awkward and more connected than they expected. They
   had underestimated how much the other person would care [6].
+- People naturally tell others about what moved them. A review of this "social sharing of emotion" found that
+  it affects relationships with the listeners, for good and for bad moments alike [15].
 - In five experiments with 1,643 people, being listened to well made speakers feel less lonely after
   they talked about being rejected [7].
 
@@ -53,8 +65,8 @@ differently.
 - Across 146 randomised studies, writing or speaking about personal experiences helped, but the average
   effect was small (r = 0.075) [9].
 
-*In the circle:* two short questions at the end and one in the morning. The diary starts from what you
-already wrote to the circle, so the page is never empty.
+*In the circle:* two short questions at the end and one in the morning. If you wrote
+to the circle, your diary already starts with those words.
 
 *Limits:* what you write matters. In a sleep-laboratory study of 57 young adults, five minutes of
 writing a to-do list led to faster sleep than listing completed tasks [10]. So we keep the
@@ -72,14 +84,6 @@ evening part to one line and leave the longer note for the morning.
 *Limits:* gratitude did no better than other active psychological exercises in an earlier
 meta-analysis [13], and [12] shows a link, not a cause.
 
-## Where the idea of the practice comes from
-
-The order of silence, reflection, sharing and gratitude is close to the evening practice described in
-Dmitry Shamenkov's book *Open Dialogue* (Открытый диалог, Opendialogue.space, 2026, in Russian,
-section 13). The book also led us to studies [3], [4] and [8]. Evening Circle is an independent
-project. It is not affiliated with the author or the school, and it uses none of the book's text. It is
-also unrelated to Open Dialogue, the Finnish approach to psychiatric care.
-
 ## Sources
 
 1. Windred et al. (2024). Sleep regularity is a stronger predictor of mortality risk than sleep duration. *Sleep*. [doi:10.1093/sleep/zsad253](https://doi.org/10.1093/sleep/zsad253)
@@ -95,3 +99,5 @@ also unrelated to Open Dialogue, the Finnish approach to psychiatric care.
 11. Choi et al. (2025). A meta-analysis of the effectiveness of gratitude interventions on well-being across cultures. *PNAS*. [doi:10.1073/pnas.2425193122](https://doi.org/10.1073/pnas.2425193122)
 12. Wood et al. (2009). Gratitude influences sleep through the mechanism of pre-sleep cognitions. *Journal of Psychosomatic Research*. [doi:10.1016/j.jpsychores.2008.09.002](https://doi.org/10.1016/j.jpsychores.2008.09.002)
 13. Davis et al. (2016). Thankful for the little things: a meta-analysis of gratitude interventions. *Journal of Counseling Psychology*. [doi:10.1037/cou0000107](https://doi.org/10.1037/cou0000107)
+14. Crosswell et al. (2024). Deep rest: an integrative model of how contemplative practices combat stress and enhance the body's restorative capacity. *Psychological Review*. [doi:10.1037/rev0000453](https://doi.org/10.1037/rev0000453)
+15. Rimé et al. (2020). Intrapersonal, interpersonal, and social outcomes of the social sharing of emotion. *Current Opinion in Psychology*. [doi:10.1016/j.copsyc.2019.08.024](https://doi.org/10.1016/j.copsyc.2019.08.024)

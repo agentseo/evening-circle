@@ -15,6 +15,7 @@ export const LIMITS = {
 /** From tense to calm. */
 export const MARKS = [1, 2, 3, 4, 5] as const
 export type Mark = (typeof MARKS)[number]
+export type SharedMarks = { before: Mark; after: Mark } | null
 
 export interface CircleInfo extends Timing {
   id: string
@@ -65,8 +66,9 @@ export type ClientMessage =
   | { type: 'micOpen' }
   | { type: 'releaseMic' }
   /** How I felt before and after. Sent only with my consent; null takes them back. */
-  | { type: 'marks'; marks: { before: Mark; after: Mark } | null }
-  | { type: 'goodnight' }
+  | { type: 'marks'; marks: SharedMarks }
+  /** Repeats my last decision about the marks, in case the message about it was lost. */
+  | { type: 'goodnight'; marks?: SharedMarks }
   | { type: 'ping'; t: number }
 
 export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full'
