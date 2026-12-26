@@ -92,6 +92,11 @@ export class Mic {
     else if (this.#status !== 'settling') this.#enqueue(() => this.#reconcile())
   }
 
+  /** Someone has just left the circle: the voice service must hear about it now, not at the next tick. */
+  check(): void {
+    this.#enqueue(() => this.#reconcile())
+  }
+
   /** Resolves when every request made so far has finished. */
   idle(): Promise<void> {
     return this.#queue

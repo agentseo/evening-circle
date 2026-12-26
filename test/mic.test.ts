@@ -249,3 +249,65 @@ test('only the voice service itself can say that a room is empty', async () => {
     server.close()
   }
 })
+
+test('a host takes the microphone back, or takes the speaker out of the circle', async () => {
+  const { store, circle, voice, clock, room: other } = await setup()
+  other.dispose()
+  const people = {
+    role: (id: string) => (id === 'host' ? ('host' as const) : ('member' as const)),
+    level: () => 0 as const,
+    isBlocked: () => false,
+    finished() {},
+    removed() {},
+    reported() {},
+  }
+  clock.now = start - MIN
+  const room = new Room(circle, store, () => {}, () => clock.now, voice, people)
+  rooms.push(room)
+  const enter = (accountId: string) => {
+    const booking = store.findBooking(room.book(accountId, accountId) ?? '')
+    assert.ok(booking)
+    const tab = new Tab()
+    room.join(booking.personId, tab)
+    room.handle(booking.personId, { type: 'light' })
+    return { id: booking.personId, voiceId: booking.voiceId, tab }
+  }
+  const [host, bad, ana] = [enter('host'), enter('bad'), enter('ana')]
+  clock.now = start + 3 * MIN
+  await settled()
+
+  room.handle(bad.id, { type: 'takeMic' })
+  await settled()
+  room.handle(ana.id, { type: 'quiet', personId: bad.id })
+  assert.equal(host.tab.mic?.holderId, bad.id, 'only hosts can')
+  room.handle(host.id, { type: 'quiet', personId: ana.id })
+  assert.equal(host.tab.mic?.holderId, bad.id, 'a late press must not silence someone else')
+  room.handle(host.id, { type: 'quiet', personId: bad.id })
+  await settled()
+  assert.deepEqual([ana.tab.mic?.status, voice.speakers.size], ['free', 0])
+
+  room.handle(bad.id, { type: 'takeMic' })
+  await settled()
+  assert.deepEqual([...voice.speakers], [bad.voiceId])
+  let listeners: string[] = []
+  const reconcile = voice.reconcile.bind(voice)
+  voice.reconcile = (name, holder, isPresent) => {
+    listeners = [host, bad, ana].filter((p) => isPresent(p.voiceId)).map((p) => p.id)
+    return reconcile(name, holder, isPresent)
+  }
+  room.handle(host.id, { type: 'remove', personId: bad.id })
+  await settled()
+  assert.equal(voice.speakers.size, 0)
+  assert.deepEqual(listeners, [host.id, ana.id], 'they no longer hear the circle either, without waiting for a tick')
+  assert.equal(await room.voicePass(bad.id), null)
+  room.handle(ana.id, { type: 'takeMic' })
+  await settled()
+  assert.deepEqual([...voice.speakers], [ana.voiceId])
+
+  // Removing someone who only listens is just as quick.
+  listeners = []
+  room.expel('host')
+  await settled()
+  assert.deepEqual(listeners, [ana.id])
+  assert.deepEqual([...voice.speakers], [ana.voiceId], 'and the speaker is not interrupted')
+})

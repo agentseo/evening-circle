@@ -4,16 +4,21 @@ import { type CircleKind, type Timing, planFarewell } from '../shared/phase.ts'
 
 export interface CircleRow extends Timing {
   id: string
+  solo: boolean
 }
 
 export interface BookingRow {
   personId: string
   voiceId: string
   circleId: string
+  /** Null in a practice for one, and in bookings made before there were accounts. */
+  accountId: string | null
   name: string
   lit: boolean
   onTime: boolean
   out: boolean
+  /** A host asked them to leave. The booking stays, so that they can't make another. */
+  removed: boolean
 }
 
 export interface Totals {
@@ -68,15 +73,27 @@ export class Store {
         calmer INTEGER NOT NULL
       );
     `)
+    // A database from before there were accounts grows into this one.
+    this.#addColumn('circles', 'solo', 'INTEGER NOT NULL DEFAULT 0')
+    this.#addColumn('bookings', 'account_id', 'TEXT')
+    this.#addColumn('bookings', 'removed', 'INTEGER NOT NULL DEFAULT 0')
+    this.#db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS one_place_each
+      ON bookings (circle_id, account_id) WHERE account_id IS NOT NULL`)
   }
 
-  createCircle(kind: CircleKind, startsAt: number | null, now: number): CircleRow {
+  #addColumn(table: string, column: string, type: string): void {
+    const known = this.#db.prepare(`PRAGMA table_info(${table})`).all()
+    if (!known.some((c) => c.name === column)) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  }
+
+  createCircle(kind: CircleKind, startsAt: number | null, now: number, solo = false): CircleRow {
     const id = randomId(6)
     const farewellAt = startsAt === null ? null : planFarewell(kind, startsAt)
     this.#db
-      .prepare('INSERT INTO circles (id, kind, starts_at, farewell_at, created_at) VALUES (?, ?, ?, ?, ?)')
-      .run(id, kind, startsAt, farewellAt, now)
-    return { id, kind, startsAt, farewellAt }
+      .prepare('INSERT INTO circles (id, kind, starts_at, farewell_at, created_at, solo) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, kind, startsAt, farewellAt, now, solo ? 1 : 0)
+    return { id, kind, startsAt, farewellAt, solo }
   }
 
   circle(id: string): CircleRow | null {
@@ -101,13 +118,31 @@ export class Store {
   }
 
   /** Returns the secret key. Only its hash is stored. */
-  book(circleId: string, name: string, now: number): { key: string; personId: string } {
+  book(circleId: string, name: string, now: number, accountId: string | null = null): { key: string; personId: string } {
     const key = randomId(24)
     const personId = randomId(6)
     this.#db
-      .prepare('INSERT INTO bookings (key_hash, person_id, voice_id, circle_id, name, booked_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(hash(key), personId, randomId(9), circleId, name, now)
+      .prepare(`
+        INSERT INTO bookings (key_hash, person_id, voice_id, circle_id, name, booked_at, account_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .run(hash(key), personId, randomId(9), circleId, name, now, accountId)
     return { key, personId }
+  }
+
+  bookingOf(circleId: string, accountId: string): BookingRow | null {
+    const row = this.#db.prepare('SELECT * FROM bookings WHERE circle_id = ? AND account_id = ?').get(circleId, accountId)
+    return row ? toBooking(row) : null
+  }
+
+  /** A new key to the same place. The old one stops working. */
+  rekey(personId: string): string {
+    const key = randomId(24)
+    this.#db.prepare('UPDATE bookings SET key_hash = ? WHERE person_id = ?').run(hash(key), personId)
+    return key
+  }
+
+  markRemoved(personId: string): void {
+    this.#db.prepare('UPDATE bookings SET removed = 1 WHERE person_id = ?').run(personId)
   }
 
   findBooking(key: string): BookingRow | null {
@@ -189,6 +224,7 @@ function toCircle(row: Row): CircleRow {
     kind: row.kind as CircleKind,
     startsAt: row.starts_at === null ? null : Number(row.starts_at),
     farewellAt: row.farewell_at === null ? null : Number(row.farewell_at),
+    solo: row.solo === 1,
   }
 }
 
@@ -197,9 +233,11 @@ function toBooking(row: Row): BookingRow {
     personId: String(row.person_id),
     voiceId: String(row.voice_id),
     circleId: String(row.circle_id),
+    accountId: row.account_id === null ? null : String(row.account_id),
     name: String(row.name),
     lit: row.lit === 1,
     onTime: row.on_time === 1,
     out: row.out === 1,
+    removed: row.removed === 1,
   }
 }

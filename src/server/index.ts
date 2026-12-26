@@ -1,16 +1,27 @@
-import { mkdirSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Accounts } from './accounts.ts'
 import { createApp } from './app.ts'
+import { type Mail, createMail } from './mail.ts'
 import { Store } from './store.ts'
 import { LiveKitVoice, type Voice } from './voice.ts'
 
 const dataDir = process.env.DATA_DIR ?? 'data'
 mkdirSync(dataDir, { recursive: true })
 
+const accounts = await Accounts.open({
+  path: join(dataDir, 'accounts.db'),
+  secret: sessionSecret(join(dataDir, 'session-secret')),
+  ...mail(),
+  publicUrl: process.env.PUBLIC_URL || null,
+})
+
 const app = await createApp({
   store: new Store(join(dataDir, 'circle.db')),
   eveningAt: eveningAt(process.env.CIRCLE_AT),
   voice: voice(),
+  accounts,
 })
 
 const address = await app.listen({
@@ -20,7 +31,26 @@ const address = await app.listen({
 console.log(`Evening Circle is on ${address}`)
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void app.close().then(() => process.exit(0)))
+  process.once(signal, () => void app.close().then(() => {
+    accounts.dispose()
+    process.exit(0)
+  }))
+}
+
+/** Signs people in and names them. Made once: with another one everybody would be a stranger. */
+function sessionSecret(path: string): string {
+  if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('base64url'), { mode: 0o600, flag: 'wx' })
+  const secret = readFileSync(path, 'utf8').trim()
+  if (secret.length < 32) throw new Error(`${path} is damaged`)
+  return secret
+}
+
+function mail(): { mail: Mail | null; ownerEmail: string | null } {
+  const { MAIL_HOST: host, MAIL_USER: user, MAIL_PASSWORD: password, OWNER_EMAIL: ownerEmail } = process.env
+  if (host && user && password && ownerEmail) return { mail: createMail({ host, user, password }), ownerEmail }
+  if (user || password || ownerEmail) throw new Error('Mail needs all of MAIL_HOST, MAIL_USER, MAIL_PASSWORD and OWNER_EMAIL')
+  console.warn('No mail service is configured: nobody can sign in, and only a practice for one is open')
+  return { mail: null, ownerEmail: null }
 }
 
 function voice(): Voice | null {

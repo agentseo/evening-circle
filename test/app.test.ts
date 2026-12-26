@@ -3,27 +3,33 @@ import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import type { FastifyInstance } from 'fastify'
 import { WebSocket } from 'ws'
+import { Accounts } from '../src/server/accounts.ts'
 import { createApp } from '../src/server/app.ts'
 import { Store } from '../src/server/store.ts'
 import { CLOSE, type ServerMessage } from '../src/shared/protocol.ts'
+import { signIn, testAccounts } from './sign-in.ts'
 
 let app: FastifyInstance
 let base: string
 let circleId: string
+let accounts: Accounts
+let cookie: string
 
 before(async () => {
-  app = await createApp({ store: new Store(':memory:'), eveningAt: Date.now() + 60_000 })
+  accounts = await testAccounts()
+  app = await createApp({ store: new Store(':memory:'), eveningAt: Date.now() + 60_000, accounts })
   await app.listen({ host: '127.0.0.1', port: 0 })
   base = `127.0.0.1:${(app.server.address() as AddressInfo).port}`
   const next = (await (await fetch(`http://${base}/api/circles/next`)).json()) as { circle: { id: string } }
   circleId = next.circle.id
+  cookie = await signIn(`http://${base}`, 'ana@example.org')
 })
 after(() => app.close())
 
 const book = (body: unknown) =>
   fetch(`http://${base}/api/circles/${circleId}/bookings`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', cookie },
     body: JSON.stringify(body),
   })
 

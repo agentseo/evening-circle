@@ -2,12 +2,14 @@ import { existsSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
-import type { Accounts } from './accounts.ts'
+import type { ApiError, MeResponse } from '../shared/account.ts'
+import { type Account, type Accounts, cleanEmail } from './accounts.ts'
 import { Circles, calendarEvent } from './circles.ts'
-import type { Store } from './store.ts'
+import { Diaries, diaryRoutes } from './diaries.ts'
+import type { BookingRow, Store } from './store.ts'
 import type { Voice } from './voice.ts'
 
 const DIST = join(import.meta.dirname, '../../dist')
@@ -15,6 +17,22 @@ const JOIN_WITHIN_MS = 5_000
 const HEARTBEAT_MS = 15_000
 /** Generous, because everyone at the venue shares one address. */
 const BOOKINGS_PER_ADDRESS = { count: 60, windowMs: 10 * 60_000 }
+const CODES_PER_ADDRESS = { count: 60, windowMs: 10 * 60_000 }
+const CODES_PER_PERSON = { count: 5, windowMs: 10 * 60_000 }
+const TRIES_PER_ADDRESS = { count: 200, windowMs: 10 * 60_000 }
+/** So that nobody can use us to flood other people's mail. */
+const CODES_IN_ALL = { count: 300, windowMs: 60 * 60_000 }
+
+const AGREEMENT = {
+  type: 'object',
+  required: ['name', 'adult', 'agreed'],
+  properties: {
+    name: { type: 'string', maxLength: 200 },
+    adult: { const: true },
+    agreed: { const: true },
+  },
+} as const
+const ADDRESS = { type: 'string', maxLength: 254, pattern: '^\\s*[^\\s@]+@[^\\s@]+\\.[^\\s@]+\\s*$' } as const
 
 export interface AppOptions {
   store: Store
@@ -26,44 +44,168 @@ export interface AppOptions {
   now?: () => number
 }
 
-export async function createApp({ store, eveningAt, voice = null, now = Date.now }: AppOptions): Promise<FastifyInstance> {
+export async function createApp({ store, eveningAt, voice = null, accounts = null, now = Date.now }: AppOptions): Promise<FastifyInstance> {
   // Request logs would carry room ids and timing of real people, so only failures are reported.
   const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
-  const circles = new Circles(store, eveningAt, now, voice)
+  const circles = new Circles(store, eveningAt, now, voice, accounts)
   const allowBooking = limiter(BOOKINGS_PER_ADDRESS, now)
+  const allowCodeFrom = limiter(CODES_PER_ADDRESS, now)
+  const allowCodeTo = limiter(CODES_PER_PERSON, now)
+  const allowCode = limiter(CODES_IN_ALL, now)
+  const allowTry = limiter(TRIES_PER_ADDRESS, now)
+
+  const who = async (request: FastifyRequest): Promise<Account | null> =>
+    (await accounts?.who(request.headers.cookie)) ?? null
+  const refuse = (reply: FastifyReply, status: number, error: ApiError) => reply.code(status).send({ error })
+  const isOut = ({ accountId, removed }: BookingRow) => removed || (accountId !== null && !!accounts?.isBlocked(accountId))
+
+  // Cookies come along with requests from any page, so only our own pages may change anything.
+  app.addHook('onRequest', async (request, reply) => {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && !sameOrigin(request.raw)) return refuse(reply, 403, 'not-now')
+  })
+
+  if (accounts) {
+    const diaries = new Diaries(accounts.db, now)
+    diaryRoutes(app, diaries, who)
+
+    app.delete('/api/me', async (request, reply) => {
+      const account = await who(request)
+      if (!account) return refuse(reply, 401, 'sign-in')
+      circles.forgetAccount(account.id)
+      diaries.forget(account.id)
+      accounts.delete(account.id)
+      return reply.code(204).send()
+    })
+
+    app.post<{ Body: { email: string } }>(
+      '/api/auth/email-otp/send-verification-otp',
+      {
+        schema: {
+          body: { type: 'object', required: ['email', 'type'], properties: { email: ADDRESS, type: { const: 'sign-in' } } },
+        },
+      },
+      async (request, reply) => {
+        if (!accounts.canSignIn) return refuse(reply, 503, 'mail')
+        const { email } = request.body
+        if (!allowCodeFrom(request.ip) || !allowCodeTo(cleanEmail(email)) || !allowCode('all')) {
+          return refuse(reply, 429, 'slow-down')
+        }
+        const answer = await accounts.sendCode(email, originOf(request))
+        return answer ? pass(reply, answer) : refuse(reply, 503, 'mail')
+      },
+    )
+
+    app.post<{ Body: { email: string; otp: string } }>(
+      '/api/auth/sign-in/email-otp',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            required: ['email', 'otp'],
+            properties: { email: ADDRESS, otp: { type: 'string', maxLength: 20 } },
+          },
+        },
+      },
+      async (request, reply) => {
+        if (!allowTry(request.ip)) return refuse(reply, 429, 'slow-down')
+        return pass(reply, await accounts.signIn(request.body.email, request.body.otp, originOf(request)))
+      },
+    )
+
+    app.post('/api/auth/sign-out', async (request, reply) =>
+      pass(reply, await accounts.signOut(request.headers.cookie ?? '', originOf(request))),
+    )
+
+    app.register(async (owner) => {
+      // To everyone else this page does not exist.
+      owner.addHook('onRequest', async (request, reply) => {
+        if ((await who(request))?.role !== 'owner') return refuse(reply, 404, 'unknown')
+      })
+      owner.get('/api/owner', async () => accounts.overview())
+      owner.post<{ Params: { id: string }; Body: { verdict: 'upheld' | 'dismissed' } }>(
+        '/api/owner/events/:id',
+        {
+          schema: {
+            body: { type: 'object', required: ['verdict'], properties: { verdict: { enum: ['upheld', 'dismissed'] } } },
+          },
+        },
+        async (request, reply) =>
+          accounts.judge(request.params.id, request.body.verdict) ? reply.code(204).send() : refuse(reply, 404, 'unknown'),
+      )
+      owner.post<{ Params: { id: string }; Body: { blocked?: boolean; host?: boolean } }>(
+        '/api/owner/accounts/:id',
+        {
+          schema: {
+            body: { type: 'object', minProperties: 1, properties: { blocked: { type: 'boolean' }, host: { type: 'boolean' } } },
+          },
+        },
+        async (request, reply) => {
+          const { id } = request.params
+          const { blocked, host } = request.body
+          const by = (await who(request))?.id
+          if (!by) return refuse(reply, 404, 'unknown')
+          if (blocked !== undefined && !accounts.setBlocked(id, blocked, by)) return refuse(reply, 404, 'unknown')
+          if (blocked) circles.expel(id)
+          if (host !== undefined && !accounts.setHost(id, host)) return refuse(reply, 404, 'unknown')
+          circles.roleChanged(id)
+          return reply.code(204).send()
+        },
+      )
+    })
+  }
+
+  app.get('/api/me', async (request): Promise<MeResponse> => {
+    const account = await who(request)
+    return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false }
+  })
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
 
   app.post<{ Params: { id: string } }>(
     '/api/circles/:id/bookings',
     {
-      schema: {
-        body: {
-          type: 'object',
-          required: ['name', 'adult', 'agreed'],
-          properties: {
-            name: { type: 'string', maxLength: 200 },
-            adult: { const: true },
-            agreed: { const: true },
-          },
-        },
+      schema: { body: AGREEMENT },
+      preValidation: async (request, reply) => {
+        if (!(await who(request))) return refuse(reply, 401, 'sign-in')
+        if (!allowBooking(request.ip)) return refuse(reply, 429, 'slow-down')
       },
     },
     async (request, reply) => {
+      const account = await who(request)
+      if (!account) return refuse(reply, 401, 'sign-in')
+      const name = nameIn(request)
+      if (!name) return refuse(reply, 400, 'name')
+      if (account.blocked) return refuse(reply, 403, 'blocked')
       const room = circles.get(request.params.id)
-      if (!room || room.phase === 'closed' || room.phase === 'farewell') return reply.code(410).send({ error: 'over' })
-      if (!allowBooking(request.ip)) return reply.code(429).send({ error: 'slow-down' })
-      const name = cleanName((request.body as { name: string }).name)
-      if (!name || name.length > LIMITS.name || hasLink(name)) return reply.code(400).send({ error: 'name' })
-      const key = room.book(name)
-      if (!key) return reply.code(409).send({ error: 'full' })
-      return reply.code(201).send({ key })
+      if (!room || room.info.solo || room.phase === 'closed' || room.phase === 'farewell') return refuse(reply, 410, 'over')
+      if (room.isRemoved(account.id)) return refuse(reply, 403, 'removed')
+      const key = room.book(name, account.id)
+      return key ? reply.code(201).send({ key }) : refuse(reply, 409, 'full')
+    },
+  )
+
+  /** Trying it out alone needs no account: there is nobody to be careful of. */
+  app.post(
+    '/api/practice',
+    {
+      schema: { body: AGREEMENT },
+      preValidation: async (request, reply) => {
+        if (!allowBooking(request.ip)) return refuse(reply, 429, 'slow-down')
+      },
+    },
+    async (request, reply) => {
+      const name = nameIn(request)
+      if (!name) return refuse(reply, 400, 'name')
+      const room = circles.alone()
+      const key = room?.book(name)
+      return key ? reply.code(201).send({ circleId: room?.id, key }) : refuse(reply, 503, 'full')
     },
   )
 
   app.delete('/api/bookings', async (request, reply) => {
     const booking = store.findBooking(bearer(request) ?? '')
     if (!booking) return reply.code(404).send({ error: 'unknown' })
+    if (isOut(booking)) return refuse(reply, 403, 'removed')
     const room = circles.get(booking.circleId)
     if (!room) return reply.code(410).send({ error: 'over' })
     room.cancel(booking.personId)
@@ -73,8 +215,9 @@ export async function createApp({ store, eveningAt, voice = null, now = Date.now
   app.post<{ Params: { id: string } }>('/api/circles/:id/voice-token', async (request, reply) => {
     const booking = store.findBooking(bearer(request) ?? '')
     if (booking?.circleId !== request.params.id) return reply.code(404).send({ error: 'unknown' })
-    const pass = await circles.get(booking.circleId)?.voicePass(booking.personId)
-    return pass ?? reply.code(409).send({ error: 'not-now' })
+    if (isOut(booking)) return refuse(reply, 403, 'removed')
+    const voicePass = await circles.get(booking.circleId)?.voicePass(booking.personId)
+    return voicePass ?? reply.code(409).send({ error: 'not-now' })
   })
 
   app.get<{ Params: { id: string } }>('/api/circles/:id/calendar.ics', async (request, reply) => {
@@ -139,6 +282,7 @@ export async function createApp({ store, eveningAt, voice = null, now = Date.now
       clearTimeout(deadline)
       const booking = store.findBooking(message.key)
       if (booking?.circleId !== circleId) return ws.close(CLOSE.unknownKey)
+      if (isOut(booking)) return ws.close(CLOSE.removed)
       if (!room.join(booking.personId, connection, message.tab, message.returning)) return ws.close(CLOSE.circleOver)
       personId = booking.personId
     })
@@ -170,6 +314,21 @@ function limiter({ count, windowMs }: { count: number; windowMs: number }, now: 
 
 function bearer(request: FastifyRequest): string | null {
   return /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? null
+}
+
+function originOf(request: FastifyRequest): string {
+  return `${request.protocol}://${request.host}`
+}
+
+/** Null when there is no name, or it isn't one. */
+function nameIn(request: FastifyRequest): string | null {
+  const name = cleanName((request.body as { name: string }).name)
+  return name && name.length <= LIMITS.name && !hasLink(name) ? name : null
+}
+
+async function pass(reply: FastifyReply, answer: Response): Promise<FastifyReply> {
+  for (const cookie of answer.headers.getSetCookie()) reply.header('set-cookie', cookie)
+  return reply.code(answer.status).type('application/json').send(await answer.text())
 }
 
 function sameOrigin(request: IncomingMessage): boolean {
@@ -214,6 +373,13 @@ function parse(raw: string): ClientMessage | null {
       return { type: 'goodnight', marks: parseMarks(m.marks) }
     case 'ping':
       return typeof m.t === 'number' ? { type: 'ping', t: m.t } : null
+    case 'quiet':
+    case 'remove':
+      return typeof m.personId === 'string' ? { type: m.type, personId: m.personId } : null
+    case 'report':
+      return typeof m.personId === 'string' && typeof m.note === 'string'
+        ? { type: 'report', personId: m.personId, note: m.note }
+        : null
     case 'light':
     case 'takeMic':
     case 'micOpen':

@@ -1,3 +1,5 @@
+import type { Role } from '../shared/account.ts'
+import type { Level } from '../shared/growth.ts'
 import { DURATIONS, type Phase, latestFarewell, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
 import {
   CLOSE,
@@ -22,8 +24,28 @@ export interface Connection {
   close(code: number): void
 }
 
+/** What a circle needs to know and tell about people with accounts. */
+export interface People {
+  role(accountId: string): Role
+  level(accountId: string): Level
+  isBlocked(accountId: string): boolean
+  /** Those who stayed for the whole evening, and what they did in it. */
+  finished(circleId: string, people: { accountId: string; spoke: boolean; hears: number; heard: number }[]): void
+  removed(accountId: string, about: { circleId: string; by: string; name: string }): void
+  reported(accountId: string, about: { circleId: string; by: string; name: string; note: string }): void
+}
+
 interface Member {
   booking: BookingRow
+  role: Role
+  level: Level
+  /** For the tally of a whole evening. */
+  spoke: boolean
+  hears: number
+  answers: number
+  seenInFarewell: boolean
+  /** Whom this person has already reported tonight. */
+  reports: Set<string>
   connection: Connection | null
   momentsLeft: number
   /** Moments this person has already answered with "I hear you". */
@@ -53,6 +75,7 @@ export class Room {
   #timer: NodeJS.Timeout | null = null
   #onClosed: () => void
   #voice: Voice | null
+  #people: People | null
   #mic: Mic | null = null
   #ticker: NodeJS.Timeout | null = null
 
@@ -62,6 +85,7 @@ export class Room {
     onClosed: () => void,
     now: () => number = Date.now,
     voice: Voice | null = null,
+    people: People | null = null,
   ) {
     this.id = circle.id
     this.#circle = circle
@@ -69,7 +93,11 @@ export class Room {
     this.#onClosed = onClosed
     this.#now = now
     this.#voice = voice
-    for (const booking of store.bookings(circle.id)) this.#admit(booking)
+    this.#people = people
+    for (const booking of store.bookings(circle.id)) {
+      const blocked = booking.accountId !== null && people?.isBlocked(booking.accountId)
+      if (!booking.removed && !blocked) this.#admit(booking)
+    }
     if (voice) {
       this.#mic = new Mic({
         room: circle.id,
@@ -91,12 +119,15 @@ export class Room {
   }
 
   get info(): CircleInfo {
-    return { ...this.#circle, booked: this.#members.size, solo: false }
+    return { ...this.#circle, booked: this.#members.size }
   }
 
-  book(name: string): string | null {
+  /** Null when there is no room left. Booking again from another device moves the same place there. */
+  book(name: string, accountId: string | null = null): string | null {
+    const mine = accountId === null ? null : this.#store.bookingOf(this.id, accountId)
+    if (mine) return this.#store.rekey(mine.personId)
     if (this.#members.size >= LIMITS.bookings) return null
-    const { key } = this.#store.book(this.id, name, this.#now())
+    const { key } = this.#store.book(this.id, name, this.#now(), accountId)
     const booking = this.#store.findBooking(key)
     if (!booking) throw new Error('A booking disappeared right after it was made')
     this.#admit(booking)
@@ -111,6 +142,43 @@ export class Room {
     this.#store.cancel(personId)
     this.#members.delete(personId)
     member.connection?.close(CLOSE.unknownKey)
+    this.#broadcastPeople()
+  }
+
+  /** Was this person asked to leave? Then they can't come back tonight, not even after a restart. */
+  isRemoved(accountId: string): boolean {
+    return this.#store.bookingOf(this.id, accountId)?.removed ?? false
+  }
+
+  /** Takes someone out of the circle for good, together with what they wrote. */
+  expel(accountId: string): void {
+    const member = this.#of(accountId)
+    if (!member) return
+    const { personId } = member.booking
+    this.#mic?.release(personId)
+    this.#store.markRemoved(personId)
+    this.#members.delete(personId)
+    this.#moments = this.#moments.filter((m) => m.personId !== personId)
+    member.connection?.close(CLOSE.removed)
+    this.#broadcast({ type: 'gone', personId })
+    this.#broadcastPeople()
+    this.#mic?.check()
+  }
+
+  /** Takes back the place of someone who deleted their account. */
+  forgetAccount(accountId: string): void {
+    const member = this.#of(accountId)
+    if (!member) return
+    this.cancel(member.booking.personId)
+    this.#mic?.check()
+  }
+
+  /** The owner has just made them a host, or no longer one. */
+  roleChanged(accountId: string): void {
+    const member = this.#of(accountId)
+    if (!member || !this.#people) return
+    member.role = this.#people.role(accountId)
+    member.connection?.send({ type: 'me', me: this.#me(member) })
     this.#broadcastPeople()
   }
 
@@ -143,6 +211,8 @@ export class Room {
     if (!member?.connection || (from && from !== member.connection)) return
     const now = this.#now()
     member.lastSeen = now
+    // Whoever left earlier still answers from the night screen, but wasn't here for the farewell.
+    if (present(member) && this.phase === 'farewell') member.seenInFarewell = true
     if (message.type === 'ping') {
       member.connection.send({ type: 'pong', t: message.t, now })
       return
@@ -154,6 +224,9 @@ export class Room {
       if (message.marks !== undefined) this.#count(member, message.marks)
       return this.#goodNight(member)
     }
+    if (message.type === 'quiet') return this.#quiet(member, message.personId)
+    if (message.type === 'remove') return this.#remove(member, message.personId)
+    if (message.type === 'report') return this.#report(member, message.personId, message.note)
     member.recent = member.recent.filter((at) => now - at < RATE.windowMs)
     if (member.recent.length >= RATE.messages) return this.#refuse(member, 'slow-down')
     member.recent.push(now)
@@ -168,6 +241,7 @@ export class Room {
       case 'takeMic':
         return this.#takeMic(member)
       case 'micOpen':
+        if (this.#mic?.state.holderId === personId) member.spoke = true
         return this.#mic?.opened(personId)
     }
   }
@@ -176,7 +250,7 @@ export class Room {
   async voicePass(personId: string): Promise<{ url: string; token: string } | null> {
     const member = this.#members.get(personId)
     const phase = this.phase
-    if (!this.#voice || !member || !present(member) || phase === 'farewell' || phase === 'closed') return null
+    if (!this.#voice || !member || !present(member) || (phase !== 'silence' && phase !== 'circle')) return null
     return { url: this.#voice.url, token: await this.#voice.token(this.id, member.booking.voiceId) }
   }
 
@@ -203,6 +277,7 @@ export class Room {
     this.#voice?.close(this.id).catch(() => undefined)
     const answers = [...this.#members.values()].filter((m) => m.calmer !== null)
     this.#store.close(this.id, answers.length, answers.filter((m) => m.calmer).length)
+    this.#tally()
     for (const member of this.#members.values()) {
       member.connection?.close(CLOSE.circleOver)
       member.connection = null
@@ -212,9 +287,68 @@ export class Room {
     this.#onClosed()
   }
 
+  #of(accountId: string): Member | undefined {
+    return [...this.#members.values()].find((m) => m.booking.accountId === accountId)
+  }
+
+  /** Practice counts for nothing, and neither does half an evening. */
+  #tally(): void {
+    if (this.#circle.kind !== 'evening') return
+    const whole = [...this.#members.values()].flatMap(({ booking, seenInFarewell, spoke, hears, answers }) =>
+      booking.accountId !== null && booking.onTime && seenInFarewell
+        ? [{ accountId: booking.accountId, spoke, hears, heard: answers }]
+        : [],
+    )
+    this.#people?.finished(this.id, whole)
+  }
+
+  /** Hosts look after everyone except each other. The owner looks after the hosts too. */
+  #mayLead(member: Member, personId: string): Member | null {
+    const other = this.#members.get(personId)
+    if (!other || other === member || !present(member) || member.role === 'member') return null
+    return member.role === 'owner' || other.role === 'member' ? other : null
+  }
+
+  #quiet(member: Member, personId: string): void {
+    if (!this.#mayLead(member, personId)) return this.#refuse(member, 'not-now')
+    this.#mic?.release(personId)
+  }
+
+  #remove(member: Member, personId: string): void {
+    const other = this.#mayLead(member, personId)
+    const by = member.booking.accountId
+    if (!other || other.booking.accountId === null || by === null) return this.#refuse(member, 'not-now')
+    const { accountId, name } = other.booking
+    this.expel(accountId)
+    this.#people?.removed(accountId, { circleId: this.id, by, name })
+  }
+
+  /** Someone who has already said good night can still be reported. */
+  #report(member: Member, personId: string, raw: string): void {
+    const other = this.#members.get(personId)
+    const by = member.booking.accountId
+    const note = cleanMoment(raw).slice(0, LIMITS.report)
+    if (!other?.booking.lit || other === member || !present(member) || other.booking.accountId === null || by === null) {
+      return this.#refuse(member, 'not-now')
+    }
+    if (!member.reports.has(personId)) {
+      member.reports.add(personId)
+      this.#people?.reported(other.booking.accountId, { circleId: this.id, by, name: other.booking.name, note })
+    }
+    member.connection?.send({ type: 'reported' })
+  }
+
   #admit(booking: BookingRow): void {
+    const { accountId } = booking
     this.#members.set(booking.personId, {
       booking,
+      role: (accountId !== null && this.#people?.role(accountId)) || 'member',
+      level: (accountId !== null && this.#people?.level(accountId)) || 0,
+      spoke: false,
+      hears: 0,
+      answers: 0,
+      seenInFarewell: false,
+      reports: new Set(),
       connection: null,
       momentsLeft: LIMITS.momentsPerPerson,
       heard: new Set(),
@@ -315,8 +449,11 @@ export class Room {
     if (!moment || !present(member) || moment.personId === member.booking.personId) return
     if (member.heard.has(momentId)) return
     member.heard.add(momentId)
+    member.hears += 1
     const author = this.#members.get(moment.personId)
-    if (author && present(author)) author.connection?.send({ type: 'heard' })
+    if (!author) return
+    author.answers += 1
+    if (present(author)) author.connection?.send({ type: 'heard' })
   }
 
   #count(member: Member, marks: SharedMarks): void {
@@ -359,18 +496,18 @@ export class Room {
       now: this.#now(),
       circle: this.info,
       me: this.#me(member),
-      people: this.#people(member),
+      people: this.#seenBy(member),
       moments: present(member) ? this.#moments : [],
       mic: this.#mic?.state ?? null,
     })
   }
 
-  #me({ booking, momentsLeft }: Member): Me {
-    return { id: booking.personId, onTime: booking.onTime, momentsLeft, role: 'member' }
+  #me({ booking, momentsLeft, role }: Member): Me {
+    return { id: booking.personId, onTime: booking.onTime, momentsLeft, role }
   }
 
   /** Names are for those in the circle. Whoever is still at the door sees only the lamps. */
-  #people(viewer: Member): Person[] {
+  #seenBy(viewer: Member): Person[] {
     const inside = present(viewer)
     return [...this.#members.values()]
       .filter(({ booking, connection }) => booking.lit || connection)
@@ -384,15 +521,15 @@ export class Room {
           lit: booking.lit,
           out: booking.out,
           online: connection !== null,
-          host: false,
-          level: 0,
+          host: known && member.role !== 'member',
+          level: known ? member.level : 0,
         }
       })
   }
 
   #broadcastPeople(): void {
     for (const member of this.#members.values())
-      member.connection?.send({ type: 'people', people: this.#people(member) })
+      member.connection?.send({ type: 'people', people: this.#seenBy(member) })
   }
 
   #broadcast(message: ServerMessage): void {
