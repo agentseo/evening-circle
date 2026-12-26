@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Evening Circle</string>
+    <string name="title_activity_main">Evening Circle</string>
+    <string name="package_name">ru.agentseo.circle</string>
+    <string name="custom_url_scheme">ru.agentseo.circle</string>
+</resources>
