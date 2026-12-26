@@ -397,7 +397,10 @@ function PersonSheet(props: SheetProps) {
 
   const report = (event: FormEvent) => {
     event.preventDefault()
-    if (send({ type: 'report', personId: person.id, note: note.trim() })) onHide()
+    if (!send({ type: 'report', personId: person.id, note: note.trim() })) return
+    // Whoever can still act must not lose sight of the person.
+    if (canRemove) setStep('look')
+    else onHide()
   }
 
   return (
@@ -443,7 +446,7 @@ function PersonSheet(props: SheetProps) {
       )}
       {step === 'report' && (
         <form className="composer" onSubmit={report}>
-          <p>{words.person.reportHint}</p>
+          <p>{canRemove ? words.person.reportHintHost : words.person.reportHint}</p>
           <label className="text-field">
             {words.person.reportNote}
             <textarea value={note} rows={3} maxLength={LIMITS.report} onChange={(event) => setNote(event.target.value)} />

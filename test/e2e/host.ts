@@ -1,6 +1,6 @@
 /**
  * The owner removes the person who is speaking. Three people, one evening circle, a real voice server.
- * Takes about three minutes. Run after `vite build`: LIVEKIT_SERVER=<path> node test/e2e/host.ts
+ * Takes about three minutes. Run it with LIVEKIT_SERVER=<path> npm run test:host
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -127,6 +127,10 @@ try {
   await lampOf(ana, 'Niran').click()
   await ana.getByRole('button', { name: 'Turn off their microphone' }).waitFor()
   await ana.screenshot({ path: `${SHOTS}/h1-host-sheet.png` })
+  // A report must not take the person out of the hands of whoever can remove them.
+  await ana.getByRole('button', { name: 'Report' }).click()
+  await ana.getByRole('button', { name: 'Send report' }).click()
+  await says(ana, 'Your report was sent.')
   await ana.getByRole('button', { name: 'Remove from the circle' }).click()
   await ana.screenshot({ path: `${SHOTS}/h2-remove-sure.png` })
   await ana.getByRole('button', { name: 'Remove', exact: true }).click()

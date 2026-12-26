@@ -93,6 +93,7 @@ keeping one shared microphone honest on unreliable phones:
 npx playwright install chromium
 npm test             # rules, room, microphone, accounts, diary
 npm run test:e2e     # three browsers go through a whole practice circle
+LIVEKIT_SERVER=/path/to/livekit-server npm run test:host    # a host removes the person who is speaking
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:voice   # two people pass the microphone
 ```
 
