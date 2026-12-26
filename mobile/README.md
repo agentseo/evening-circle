@@ -22,7 +22,10 @@ The APK appears in `android/app/build/outputs/apk/debug/`.
 
 ## Install
 
-Unzip the artifact, open `app-debug.apk` on the phone and allow installing from that source.
+The site offers `public/evening-circle.apk` to Android phones and, as a QR code, to computers. After changing this folder,
+put the new build there.
+
+Or take it from GitHub: unzip the artifact, open `app-debug.apk` on the phone and allow installing from that source.
 With a cable: `adb install -r app-debug.apk`.
 
 ## Known limits

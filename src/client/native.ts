@@ -46,6 +46,15 @@ export function isApp(): boolean {
   return capacitor()?.isNativePlatform?.() === true
 }
 
+/** Where the Android app could be offered: an Android phone, a computer, or nowhere (an iPhone, or the app itself). */
+export function appOffer(): 'phone' | 'computer' | null {
+  if (isApp()) return null
+  if (/Android/i.test(navigator.userAgent)) return 'phone'
+  // An iPad calls itself a Mac, but a Mac has no touch screen.
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  return apple ? null : 'computer'
+}
+
 /** Plans the reminders of a circle that are still ahead. False if they were refused. */
 export async function remindBefore(circleId: string, startsAt: number): Promise<boolean> {
   const notifications = plugins()?.LocalNotifications

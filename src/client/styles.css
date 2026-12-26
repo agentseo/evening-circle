@@ -39,6 +39,7 @@ button:disabled { cursor: default; }
   border: 0; background: none; color: var(--soft); padding: 0 1rem;
   text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px;
 }
+a.quiet { display: inline-flex; align-items: center; min-height: 48px; }
 .aside, small { color: var(--soft); font-size: 1rem; }
 .error { color: var(--alert); }
 

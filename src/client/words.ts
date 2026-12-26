@@ -20,6 +20,14 @@ export const words = {
     done: 'You have said good night to this circle. The others are still there.',
     free: 'No camera. You can just listen, and leave whenever you like.',
   },
+  app: {
+    get: 'Get the Android app',
+    hide: 'Hide the Android app',
+    scan: 'Point the camera of an Android phone here.',
+    codeAlt: 'QR code that downloads the Android app',
+    download: 'Or download the file here',
+    install: 'Open the downloaded file. Android will ask you to allow the install, because this early version isn’t in Google Play. It needs Android 8 or newer.',
+  },
   time: {
     today: 'today',
     tonight: 'tonight',

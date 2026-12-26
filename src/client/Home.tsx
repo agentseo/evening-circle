@@ -4,6 +4,7 @@ import type { Listed } from '../shared/protocol.ts'
 import { useAccount } from './account.ts'
 import { lastNight, useDiary } from './diary.ts'
 import { Field } from './Field.tsx'
+import { GetApp } from './GetApp.tsx'
 import { when } from './time.ts'
 import type { Circles } from './useCircles.ts'
 import { words } from './words.ts'
@@ -100,6 +101,7 @@ export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, 
           </>
         )}
         {morning}
+        {!unreachable && <GetApp />}
       </section>
       {tabs}
     </main>

@@ -144,7 +144,7 @@ export function Invite({ circleId }: { circleId: string }) {
       <button type="button" className="quiet" aria-expanded={code} onClick={() => setCode(!code)}>
         {code ? words.circles.codeHide : words.circles.code}
       </button>
-      {code && <Code url={url} />}
+      {code && <Code url={url} alt={words.circles.codeAlt} />}
       {copied !== null && (
         <p className="aside breakable" role="status">
           {copied ? words.circles.copied : words.circles.copyIt} <span className="link">{url}</span>
@@ -155,14 +155,14 @@ export function Invite({ circleId }: { circleId: string }) {
 }
 
 /** For a phone held next to this one. Drawn here: the link goes nowhere else. */
-function Code({ url }: { url: string }) {
+export function Code({ url, alt }: { url: string; alt: string }) {
   const { path, size } = useMemo(() => {
     const { data, size } = encode(url, { border: 3 })
     return { size, path: data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join('') }
   }, [url])
   const show = useCallback((code: SVGSVGElement | null) => code?.scrollIntoView({ block: 'center' }), [])
   return (
-    <svg ref={show} className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={words.circles.codeAlt} shapeRendering="crispEdges">
+    <svg ref={show} className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={alt} shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#fff" />
       <path d={path} fill="#000" />
     </svg>
