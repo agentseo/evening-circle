@@ -17,6 +17,7 @@ export const words = {
     retry: 'Try again',
     alone: 'Try it alone first',
     morning: 'Write about last night',
+    done: 'You have said good night to this circle. The others are still sitting.',
   },
   signIn: {
     title: 'Sign in',
@@ -212,7 +213,15 @@ export const words = {
     textDesktop: 'Brush your teeth. Then put out your lamp.',
     button: 'Good night',
   },
-  night: 'Good night',
+  night: {
+    title: 'Good night',
+    over: 'The circle is over for you. You can put the phone down and go to bed.',
+    morning: 'Your words are in your diary. In the morning, come back and write what stayed with you.',
+    practice: 'That was the whole practice. A real evening goes the same way, only slower: about half an hour.',
+    kept: 'Your words are in your diary.',
+    diary: 'Open my diary',
+    home: 'Back to the first screen',
+  },
   person: {
     you: 'You',
     host: 'host',

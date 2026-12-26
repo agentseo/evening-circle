@@ -74,6 +74,17 @@ const browsers = await Promise.all(
   ),
 )
 
+/** The highest the line of the voice gets within a second. */
+const tallestBar = (page: Page) =>
+  page.locator('.wave').evaluate(async (wave) => {
+    let top = 0
+    for (let i = 0; i < 20; i++) {
+      for (const bar of wave.children) top = Math.max(top, new DOMMatrix(getComputedStyle(bar).transform).d)
+      await new Promise((done) => setTimeout(done, 50))
+    }
+    return top
+  })
+
 async function person(name: string, index: number): Promise<Page> {
   const context = await browsers[index]?.newContext({ viewport: { width: 360, height: 640 }, deviceScaleFactor: 2 })
   assert.ok(context)
@@ -152,6 +163,8 @@ try {
   await says(niran, 'Ana is speaking')
   assert.equal(await take(niran).count(), 0, 'there is one microphone')
   assert.ok(await hearsWithin(niran, 4_000), 'Niran hears Ana')
+  assert.ok((await tallestBar(ana)) > 0.3, 'Ana sees her own voice')
+  assert.equal(await niran.locator('.wave').count(), 0, 'the line is for whoever speaks')
   await ana.screenshot({ path: `${SHOTS}/v2-speaking-ana.png` })
   await niran.screenshot({ path: `${SHOTS}/v2-listening-niran.png` })
 
@@ -161,6 +174,7 @@ try {
   assert.equal(await ana.getByText('Rain on a tin roof.').count(), 0, 'written moments wait for the speaker')
 
   await says(ana, 'Are you still speaking?', 30_000)
+  assert.ok((await tallestBar(ana)) < 0.15, 'silence looks like silence')
   await ana.screenshot({ path: `${SHOTS}/v3-still-there-ana.png` })
   const [stay, down] = await Promise.all([
     ana.getByRole('button', { name: 'I’m still speaking' }).boundingBox(),

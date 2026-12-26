@@ -262,11 +262,11 @@ export const nightOf = (practice: boolean) => (practice ? 10_000 : 4 * HOUR)
 
 const nightFrom = (entry: Entry) => entry.endedAt ?? entry.startedAt
 
-/** When the morning comes after this circle, or null if nobody here was in it. */
-export function morningAfter(circleId: string): number | null {
-  const entry = entries().find((e) => e.id.startsWith(`${circleId}.`))
-  return entry ? nightFrom(entry) + nightOf(entry.practice) : null
-}
+/** What this device remembers of a circle, or undefined if nobody here was in it. */
+export const pageOf = (circleId: string): Entry | undefined => entries().find((e) => e.id.startsWith(`${circleId}.`))
+
+/** When the morning comes after this evening. */
+export const morningAfter = (entry: Entry): number => nightFrom(entry) + nightOf(entry.practice)
 
 /** The entry to greet this morning with. */
 export function lastNight(all: Entry[], now: number): Entry | null {

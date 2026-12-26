@@ -7,10 +7,12 @@ import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.
 import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
+import { Night } from './Night.tsx'
 import { isApp, keepAwake, remindBefore } from './native.ts'
 import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
 import { useVoice } from './useVoice.ts'
+import { Wave } from './Wave.tsx'
 import { words } from './words.ts'
 
 const WRAP_UP_MS = 15 * 60_000
@@ -20,13 +22,16 @@ const CLOSING_MS = 2 * 60_000
 type Props = ReturnType<typeof useRoom> & {
   session: Session
   onCancel: () => void
-  /** Shown until my lamp is lit. */
+  /** After good night: to this evening's page, or to the first screen. */
+  onDiary: (entryId: string) => void
+  onDone: () => void
+  /** Shown until my lamp is lit, and again after good night. */
   tabs: ReactNode
   /** Absent for everyone but the owner. */
   onOwner?: () => void
 }
 
-export function RoomView({ room, online, notice, send, now, session, onCancel, tabs, onOwner }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, onDiary, onDone, tabs, onOwner }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -108,7 +113,10 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, t
       </main>
     )
   }
-  if (out || leaving || phase === 'closed') return <Night />
+  if (out || leaving || phase === 'closed') {
+    const gone = out || phase === 'closed'
+    return <Night practice={room.circle.kind === 'practice'} entry={entry} exits={gone ? { onDiary, onHome: onDone, tabs } : undefined} />
+  }
 
   const marks = boundaries(room.circle)
   const untilStart = marks ? marks.silenceAt - time : null
@@ -220,6 +228,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, t
                 <h1>{voice.mine ? words.mic.mine : hidden.has(holder.id) ? words.mic.someone : words.mic.speaking(holder.name)}</h1>
                 {!voice.mine && holder.host && !hidden.has(holder.id) && <span className="badge">{words.person.host}</span>}
                 <p>{!voice.mine ? words.circle.meanwhile : voice.open ? words.mic.open : words.mic.opening}</p>
+                {voice.mine && voice.level && <Wave level={voice.level} />}
                 {voice.mine && voice.turnsOffIn !== null ? (
                   <>
                     <p className="still-there">{words.mic.stillThere(duration(voice.turnsOffIn))}</p>
@@ -602,14 +611,6 @@ function Reconnecting() {
     <p className="reconnecting" role="status">
       {words.reconnecting}
     </p>
-  )
-}
-
-export function Night() {
-  return (
-    <main className="night">
-      <p>{words.night}</p>
-    </main>
   )
 }
 

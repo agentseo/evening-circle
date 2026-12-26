@@ -45,6 +45,8 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
   const [open, setOpen] = useState(false)
   const [turnsOffIn, setTurnsOffIn] = useState<number | null>(null)
   const [problem, setProblem] = useState<Problem | null>(null)
+  /** How loud my microphone is right now. Null while there is nothing to measure it with. */
+  const [level, setLevel] = useState<(() => number) | null>(null)
   const mine = mic?.status === 'held' && mic.holderId === meId
 
   const attempt = useRef(0)
@@ -220,7 +222,9 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
     void loadLiveKit().then((livekit) => {
       if (stopped) return
       try {
-        analyser = livekit.createAudioAnalyser(track, { cloneTrack: true })
+        const meter = livekit.createAudioAnalyser(track, { cloneTrack: true })
+        analyser = meter
+        setLevel(() => () => meter.calculateVolume())
       } catch {
         // This browser can't measure loudness. The five-minute question still works.
       }
@@ -240,6 +244,7 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
       stopped = true
       clearInterval(timer)
       void analyser?.cleanup()
+      setLevel(null)
       setTurnsOffIn(null)
     }
   }, [open, track, stay, putDown])
@@ -253,6 +258,7 @@ export function useVoice({ session, online, active, mic, meId, people, hidden, s
     mine,
     open,
     asking,
+    level,
     turnsOffIn,
     problem,
     take,

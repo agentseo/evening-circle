@@ -3,12 +3,13 @@ import { deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
 import { AccountPage } from './AccountPage.tsx'
 import { cancelBooking } from './api.ts'
 import { boundaries } from '../shared/phase.ts'
-import { morningAfter, nightOf, useDiary } from './diary.ts'
+import { morningAfter, nightOf, pageOf, useDiary } from './diary.ts'
 import { dropDiary, leaveDiary, useDiaryAccount } from './diary-sync.ts'
 import { DiaryPage, EntryPage } from './DiaryPage.tsx'
 import { Home } from './Home.tsx'
 import { OwnerPage } from './OwnerPage.tsx'
-import { Night, Removed, Replaced, RoomView } from './RoomView.tsx'
+import { Night } from './Night.tsx'
+import { Removed, Replaced, RoomView } from './RoomView.tsx'
 import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
@@ -25,8 +26,10 @@ export function App() {
   // A guest keeps only a practice for one. A session saved before there were accounts is dropped too.
   const theirs = saved !== null && saved.accountId !== null && !(account && saved.accountId === account.id)
   const session = account === undefined || theirs ? null : saved
-  /** When the morning comes, or null while it isn't night. */
-  const [morningAt, setMorningAt] = useState<number | null>(null)
+  /** The night after a circle, until its morning comes. */
+  const [night, setNight] = useState<{ until: number; practice: boolean; circleId: string } | null>(null)
+  /** Said good night and went on to the first screen while the others are still sitting. */
+  const [done, setDone] = useState<string | null>(null)
   const { place, open, toTab, home, back } = useNav()
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
@@ -47,6 +50,7 @@ export function App() {
   }, [room.end, enter, home])
 
   const circle = room.room?.circle
+  const left = room.room?.people.find((p) => p.id === room.room?.me.id)?.out ?? false
   const wasThere = room.room?.people.find((p) => p.id === room.room?.me.id)?.lit ?? false
   useEffect(() => {
     if (room.end !== 'unknown' && room.end !== 'over') return
@@ -55,24 +59,26 @@ export function App() {
     // The phone may have slept through the end. Then the morning is already here.
     // Or it dropped the page, and only the diary remembers the evening.
     // A circle that has ended says 'over'. An unknown key means signed out or moved to another device: no night yet.
-    const morning = room.end === 'unknown' ? null : wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
-    if (morning && Date.now() < morning) setMorningAt(morning)
+    const page = session ? pageOf(session.circleId) : undefined
+    const practice = circle ? circle.kind === 'practice' : (page?.practice ?? false)
+    const until = wasThere && closedAt ? closedAt + nightOf(practice) : page && morningAfter(page)
+    if (room.end === 'over' && session && until && Date.now() < until) setNight({ until, practice, circleId: session.circleId })
     enter(null)
     // The circle may have been counted.
     void loadAccount()
   }, [room.end, wasThere, circle, session, enter])
 
   useEffect(() => {
-    if (morningAt === null) return
+    if (night === null) return
     // A phone asleep on the table runs no timers: look at the clock again when it is picked up.
-    const look = () => Date.now() >= morningAt && setMorningAt(null)
+    const look = () => Date.now() >= night.until && setNight(null)
     const timer = setInterval(look, 1_000)
     document.addEventListener('visibilitychange', look)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', look)
     }
-  }, [morningAt])
+  }, [night])
 
   const leave = useCallback(
     async (force: boolean) => {
@@ -95,12 +101,11 @@ export function App() {
   )
   if (removed || room.end === 'removed') return <Removed onBack={() => setRemoved(false)} />
   // While my lamp is lit, neither the menu nor the phone's "back" leads out of the room.
-  const inside = session !== null && wasThere
+  const inside = session !== null && wasThere && !left
   const tab = inside ? 'circle' : place.tab
   const owning = place.owner && account?.role === 'owner' && <OwnerPage onBack={back} />
   // The owner may still be reading a report when the circle closes.
   if (owning && !(session && tab === 'circle')) return owning
-  if (morningAt !== null) return <Night />
   if (account === undefined) return failed ? <Unreachable /> : <main className="screen" />
 
   const tabs = <Tabs current={tab} onOpen={toTab} waiting={session && circle ? { circle, now: room.now } : null} />
@@ -122,7 +127,11 @@ export function App() {
       />
     )
   }
-  if (!session) return <Home onBooked={enter} onMorning={(id) => open({ tab: 'diary', entry: id })} tabs={tabs} />
+  const onDiary = (id: string) => open({ tab: 'diary', entry: id })
+  if (night) {
+    return <Night practice={night.practice} entry={pageOf(night.circleId)} exits={{ onDiary, onHome: () => setNight(null), tabs }} />
+  }
+  if (!session) return <Home onBooked={enter} onMorning={onDiary} done={done} tabs={tabs} />
   if (room.end === 'replaced') return <Replaced onContinue={room.reconnect} tabs={tabs} />
   return (
     <>
@@ -133,6 +142,11 @@ export function App() {
           session={session}
           tabs={tabs}
           onOwner={account?.role === 'owner' ? () => open({ tab: 'circle', owner: true }) : undefined}
+          onDiary={onDiary}
+          onDone={() => {
+            setDone(session.circleId)
+            enter(null)
+          }}
           onCancel={async () => {
             if (await cancelBooking(session.key)) enter(null)
           }}

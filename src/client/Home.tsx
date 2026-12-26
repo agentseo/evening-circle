@@ -18,10 +18,12 @@ interface HomeProps {
   onBooked: (session: Session) => void
   /** Opens last night's page of the diary. */
   onMorning: (entryId: string) => void
+  /** The circle this person has already said good night to. */
+  done: string | null
   tabs: ReactNode
 }
 
-export function Home({ onBooked, onMorning, tabs }: HomeProps) {
+export function Home({ onBooked, onMorning, done, tabs }: HomeProps) {
   const { account, canSignIn } = useAccount()
   const { entries } = useDiary()
   const last = lastNight(entries, Date.now())
@@ -127,6 +129,7 @@ export function Home({ onBooked, onMorning, tabs }: HomeProps) {
 
   const phase = phaseAt(circle, Date.now() + skew)
   const begun = phase === 'silence' || phase === 'circle'
+  const over = circle.id === done
   const practice = circle.kind === 'practice'
   // The people already coming are shown as unlit lamps, without names.
   const coming = Array.from({ length: circle.booked }, (_, i) => ({
@@ -153,8 +156,10 @@ export function Home({ onBooked, onMorning, tabs }: HomeProps) {
       <section className="panel">
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>
         <p>{practice ? words.home.practiceInvitation : words.home.invitation}</p>
-        <p className="aside">{begun ? words.home.begun : words.home.coming(circle.booked)}</p>
-        {aloneFirst ? (
+        <p className="aside">{over ? words.home.done : begun ? words.home.begun : words.home.coming(circle.booked)}</p>
+        {over ? (
+          alone('button')
+        ) : aloneFirst ? (
           <>
             {alone('primary')}
             {join}

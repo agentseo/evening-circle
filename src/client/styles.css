@@ -129,6 +129,8 @@ textarea { resize: none; display: block; }
 /* The microphone in the middle. */
 .mic { display: grid; justify-items: center; gap: .4rem; width: 100%; }
 .mic .primary { min-width: 15rem; }
+.wave { display: flex; align-items: center; justify-content: center; gap: 4px; height: 44px; }
+.wave i { width: 4px; height: 100%; border-radius: 2px; background: var(--flame); transform: scaleY(.08); }
 .still-there { color: var(--flame); }
 
 /* Five steps from tense to calm: each a little warmer. */
@@ -162,9 +164,15 @@ textarea { resize: none; display: block; }
 .check { text-align: left; }
 .check input { flex: none; width: 24px; height: 24px; accent-color: var(--flame); }
 
-.night { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
-.night p { font-size: 1.5rem; color: #6f7a77; animation: fade 20s 4s forwards; }
-@keyframes fade { to { color: #2a2f2e; } }
+.night { background: #000; }
+.night section {
+  flex: 1; display: grid; align-content: center; justify-items: center; gap: 1rem; padding: 2rem 1.5rem; text-align: center;
+  animation: dusk 20s 8s forwards;
+}
+.night h1, .night p { color: var(--soft); }
+.night p { max-width: 24rem; }
+.night .tabs { background: #000; border-color: transparent; }
+@keyframes dusk { to { opacity: .55; } }
 
 /* Accounts, people and their records. */
 .badge {
@@ -195,6 +203,7 @@ textarea { resize: none; display: block; }
   .panel { gap: .6rem; padding-bottom: .8rem; }
   .hold { width: 7.5rem; height: 7.5rem; padding: 1rem; }
   .spoken { min-height: 7rem; }
+  .wave { height: 32px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; }
