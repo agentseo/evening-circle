@@ -34,6 +34,7 @@ button:disabled { cursor: default; }
 .primary { background: var(--flame); color: var(--on-flame); }
 .primary:disabled { background: var(--raised); color: var(--soft); }
 .button { background: var(--raised); }
+.button:disabled { color: var(--soft); }
 .quiet {
   border: 0; background: none; color: var(--soft); padding: 0 1rem;
   text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px;
@@ -71,11 +72,6 @@ button:disabled { cursor: default; }
 }
 .screen[data-phase='silence'] .panel { justify-content: center; }
 
-.first-step {
-  display: grid; justify-items: center; gap: .15rem; width: 100%;
-  padding-bottom: .75rem; border-bottom: 1px solid var(--line);
-}
-
 .text-field { display: grid; gap: .35rem; width: 100%; text-align: left; }
 input:not([type='checkbox']), textarea {
   width: 100%; min-height: 48px; padding: .6rem .9rem; border-radius: 12px;
@@ -107,6 +103,9 @@ textarea { resize: none; display: block; }
 .hear:disabled { color: var(--soft); border-color: transparent; }
 @keyframes surface { from { opacity: 0; transform: translateY(8px); } }
 
+[hidden] { display: none !important; }
+.panel > * { flex-shrink: 0; }
+.writing { width: 100%; }
 .composer { width: 100%; display: grid; gap: .5rem; }
 .composer div { display: flex; align-items: center; justify-content: space-between; }
 
@@ -126,6 +125,11 @@ textarea { resize: none; display: block; }
   display: grid; gap: .8rem; justify-items: start; background: var(--raised); border-radius: 20px 20px 0 0;
 }
 .sheet .button { background: var(--line); }
+
+/* The microphone in the middle. */
+.mic { display: grid; justify-items: center; gap: .4rem; width: 100%; }
+.mic .primary { min-width: 15rem; }
+.still-there { color: var(--flame); }
 
 /* The agreement is a page to read, not a scene. */
 .page { max-width: 34rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; display: grid; gap: 1.4rem; }

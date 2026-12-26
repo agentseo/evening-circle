@@ -3,23 +3,17 @@ import { phaseAt } from '../shared/phase.ts'
 import { type CircleInfo, LIMITS } from '../shared/protocol.ts'
 import { type BookingError, book, nextCircle } from './api.ts'
 import { Field } from './Field.tsx'
-import { type Session, firstStepSlot } from './storage.ts'
+import type { Session } from './storage.ts'
 import { words } from './words.ts'
 
 const NOBODY = new Set<string>()
 /** One lamp is always lit here: the light left on for whoever comes. */
 const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true }
-/** A step written tonight should greet the morning, not the next minute. */
-const MORNING_MS = 4 * 60 * 60 * 1000
 
 export function Home({ onBooked }: { onBooked: (session: Session) => void }) {
   const [circle, setCircle] = useState<CircleInfo | null | 'loading' | 'offline'>('loading')
   const [skew, setSkew] = useState(0)
   const [agreeing, setAgreeing] = useState(false)
-  const [step, setStep] = useState(() => {
-    const saved = firstStepSlot.read()
-    return saved && Date.now() - saved.savedAt > MORNING_MS ? saved.text : null
-  })
 
   const load = useCallback(async () => {
     try {
@@ -75,22 +69,6 @@ export function Home({ onBooked }: { onBooked: (session: Session) => void }) {
     <main className="screen">
       <Field people={[WELCOME, ...coming]} meId={WELCOME.id} mood="open" speakerId={null} hidden={NOBODY} flare={0} />
       <section className="panel">
-        {step && (
-          <aside className="first-step">
-            <p>{words.home.firstStep}</p>
-            <strong>{step}</strong>
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
-                firstStepSlot.write(null)
-                setStep(null)
-              }}
-            >
-              {words.home.firstStepDone}
-            </button>
-          </aside>
-        )}
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>
         <p>{practice ? words.home.practiceInvitation : words.home.invitation}</p>
         <p className="aside">{begun ? words.home.begun : words.home.coming(circle.booked)}</p>

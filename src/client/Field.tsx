@@ -4,8 +4,10 @@ import { words } from './words.ts'
 
 export type Mood = 'open' | 'breathing' | 'dark'
 
+type Lamp = Omit<Person, 'voiceId'>
+
 interface Props {
-  people: Person[]
+  people: Lamp[]
   meId: string | null
   mood: Mood
   /** Whose words are on the screen now. Their lamp brightens, the others step back. */

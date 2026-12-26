@@ -1,4 +1,5 @@
 import type { CircleInfo } from '../shared/protocol.ts'
+import type { Session } from './storage.ts'
 
 export type BookingError = 'name' | 'full' | 'over' | 'busy' | 'network'
 
@@ -24,6 +25,15 @@ export async function book(circleId: string, name: string): Promise<{ key: strin
     // Falls through to the network error.
   }
   return { error: 'network' }
+}
+
+/** Null when the circle isn't ready to hear us or be heard. */
+export async function voicePass({ circleId, key }: Session): Promise<{ url: string; token: string } | null> {
+  const response = await fetch(`/api/circles/${circleId}/voice-token`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}` },
+  })
+  return response.ok ? response.json() : null
 }
 
 export async function cancelBooking(key: string): Promise<boolean> {

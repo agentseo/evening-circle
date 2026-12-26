@@ -89,7 +89,6 @@ try {
   await says(ana.page, 'Your day is done.')
   await says(niran.page, /Silence begins in/)
   await light(niran)
-  await niran.page.getByLabel('First step for tomorrow').fill('Call the landlord')
   await shot(ana, '4-lit')
   await shot(niran, '4-lit')
 

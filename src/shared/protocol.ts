@@ -17,6 +17,8 @@ export interface CircleInfo extends Timing {
 
 export interface Person {
   id: string
+  /** How the voice service knows this person. */
+  voiceId: string
   name: string
   lit: boolean
   /** The lamp was put out: this person has said good night. */
@@ -29,6 +31,12 @@ export interface Moment {
   personId: string
   text: string
   at: number
+}
+
+export interface MicState {
+  /** settling: making sure nobody can speak. off: the voice service does not answer. */
+  status: 'free' | 'held' | 'settling' | 'off'
+  holderId: string | null
 }
 
 export interface Me {
@@ -44,18 +52,23 @@ export type ClientMessage =
   /** The id is made by the sender, so a moment sent again after a lost connection counts once. */
   | { type: 'moment'; id: string; text: string }
   | { type: 'heard'; momentId: string }
+  | { type: 'takeMic' }
+  /** My microphone is on and can be heard. */
+  | { type: 'micOpen' }
+  | { type: 'releaseMic' }
   | { type: 'goodnight' }
   | { type: 'ping'; t: number }
 
 export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full'
 
 export type ServerMessage =
-  | { type: 'state'; now: number; circle: CircleInfo; me: Me; people: Person[]; moments: Moment[] }
+  | { type: 'state'; now: number; circle: CircleInfo; me: Me; people: Person[]; moments: Moment[]; mic: MicState | null }
   | { type: 'people'; people: Person[] }
   | { type: 'circle'; circle: CircleInfo }
   | { type: 'me'; me: Me }
   | { type: 'moment'; moment: Moment }
   | { type: 'heard' }
+  | { type: 'mic'; mic: MicState }
   | { type: 'pong'; t: number; now: number }
   | { type: 'error'; code: RoomError }
 

@@ -1,6 +1,7 @@
 import { DURATIONS, boundaries } from '../shared/phase.ts'
 import { Room } from './room.ts'
 import type { CircleRow, Store } from './store.ts'
+import type { Voice } from './voice.ts'
 
 const KEEP_NAMES_MS = 60 * 60 * 1000
 
@@ -9,13 +10,15 @@ export class Circles {
   #store: Store
   #eveningAt: number | null
   #now: () => number
+  #voice: Voice | null
   #rooms = new Map<string, Room>()
   #sweeper: NodeJS.Timeout
 
-  constructor(store: Store, eveningAt: number | null, now: () => number = Date.now) {
+  constructor(store: Store, eveningAt: number | null, now: () => number = Date.now, voice: Voice | null = null) {
     this.#store = store
     this.#eveningAt = eveningAt
     this.#now = now
+    this.#voice = voice
     for (const circle of store.openCircles()) this.#open(circle)
     if (eveningAt !== null && !store.eveningAt(eveningAt)) this.#open(store.createCircle('evening', eveningAt, now()))
     this.sweep()
@@ -56,7 +59,7 @@ export class Circles {
   }
 
   #open(circle: CircleRow): Room {
-    const room = new Room(circle, this.#store, () => this.#rooms.delete(circle.id), this.#now)
+    const room = new Room(circle, this.#store, () => this.#rooms.delete(circle.id), this.#now, this.#voice)
     this.#rooms.set(circle.id, room)
     return room
   }

@@ -1,4 +1,4 @@
-import { DURATIONS, type Phase, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
+import { DURATIONS, type Phase, latestFarewell, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
 import {
   CLOSE,
   type CircleInfo,
@@ -12,7 +12,9 @@ import {
   cleanMoment,
   hasLink,
 } from '../shared/protocol.ts'
+import { Mic } from './mic.ts'
 import type { BookingRow, CircleRow, Store } from './store.ts'
+import type { Voice } from './voice.ts'
 
 export interface Connection {
   send(message: ServerMessage): void
@@ -27,6 +29,7 @@ interface Member {
   heard: Set<string>
   /** Timestamps of recent messages, for the rate limit. */
   recent: number[]
+  lastSeen: number
 }
 
 /** In the circle right now. What people say is shared only with them. */
@@ -44,14 +47,37 @@ export class Room {
   #moments: Moment[] = []
   #timer: NodeJS.Timeout | null = null
   #onClosed: () => void
+  #voice: Voice | null
+  #mic: Mic | null = null
+  #ticker: NodeJS.Timeout | null = null
 
-  constructor(circle: CircleRow, store: Store, onClosed: () => void, now: () => number = Date.now) {
+  constructor(
+    circle: CircleRow,
+    store: Store,
+    onClosed: () => void,
+    now: () => number = Date.now,
+    voice: Voice | null = null,
+  ) {
     this.id = circle.id
     this.#circle = circle
     this.#store = store
     this.#onClosed = onClosed
     this.#now = now
+    this.#voice = voice
     for (const booking of store.bookings(circle.id)) this.#admit(booking)
+    if (voice) {
+      this.#mic = new Mic({
+        room: circle.id,
+        voice,
+        now,
+        present: () => this.#voiceIds(),
+        lastSeen: (id) => this.#members.get(id)?.lastSeen ?? 0,
+        onChange: (change) => this.#micChanged(change),
+      })
+      // The last speaker's extra time must not outlive a restart that cut them off.
+      if (this.phase === 'circle') this.#planFarewell('released')
+      this.#ticker = setInterval(() => this.tick(), 1_000)
+    }
     this.#schedule()
   }
 
@@ -76,6 +102,7 @@ export class Room {
   cancel(personId: string): void {
     const member = this.#members.get(personId)
     if (!member) return
+    this.#mic?.release(personId)
     this.#store.cancel(personId)
     this.#members.delete(personId)
     member.connection?.close(CLOSE.unknownKey)
@@ -88,6 +115,7 @@ export class Room {
     if (!member || this.phase === 'closed') return false
     member.connection?.close(CLOSE.replaced)
     member.connection = connection
+    member.lastSeen = this.#now()
     this.#sendState(member)
     this.#broadcastPeople()
     return true
@@ -104,6 +132,7 @@ export class Room {
     const member = this.#members.get(personId)
     if (!member?.connection) return
     const now = this.#now()
+    member.lastSeen = now
     if (message.type === 'ping') {
       member.connection.send({ type: 'pong', t: message.t, now })
       return
@@ -119,19 +148,46 @@ export class Room {
         return this.#say(member, message.id, message.text)
       case 'heard':
         return this.#hear(member, message.momentId)
+      case 'takeMic':
+        return this.#takeMic(member)
+      case 'micOpen':
+        return this.#mic?.opened(personId)
+      case 'releaseMic':
+        return this.#mic?.release(personId)
       case 'goodnight':
         return this.#goodNight(member)
     }
   }
 
+  /** Lets someone in the circle hear the others. Null for everyone else. */
+  async voicePass(personId: string): Promise<{ url: string; token: string } | null> {
+    const member = this.#members.get(personId)
+    const phase = this.phase
+    if (!this.#voice || !member || !present(member) || phase === 'farewell' || phase === 'closed') return null
+    return { url: this.#voice.url, token: await this.#voice.token(this.id, member.booking.voiceId) }
+  }
+
+  /** Runs every second when there is a voice service. */
+  tick(): void {
+    const phase = this.phase
+    if (phase === 'silence' || phase === 'circle') return this.#mic?.tick()
+    const holder = this.#mic?.state.holderId
+    if (holder) this.#mic?.release(holder)
+  }
+
   dispose(): void {
     if (this.#timer) clearTimeout(this.#timer)
+    if (this.#ticker) clearInterval(this.#ticker)
     this.#timer = null
+    this.#ticker = null
+    this.#mic?.dispose()
   }
 
   /** Closes the circle for everyone and forgets what was said. */
   end(): void {
     this.dispose()
+    // A leftover empty voice room closes by itself, so a failure here changes nothing.
+    this.#voice?.close(this.id).catch(() => undefined)
     this.#store.close(this.id)
     for (const member of this.#members.values()) {
       member.connection?.close(CLOSE.circleOver)
@@ -149,6 +205,7 @@ export class Room {
       momentsLeft: LIMITS.momentsPerPerson,
       heard: new Set(),
       recent: [],
+      lastSeen: 0,
     })
   }
 
@@ -202,6 +259,41 @@ export class Room {
     for (const other of this.#members.values()) if (present(other)) other.connection?.send({ type: 'moment', moment })
   }
 
+  #takeMic(member: Member): void {
+    const { startsAt, kind } = this.#circle
+    const lastCall = startsAt === null || this.#now() >= planFarewell(kind, startsAt)
+    if (!this.#mic || this.phase !== 'circle' || lastCall || !present(member) || !member.booking.onTime) {
+      return this.#refuse(member, 'not-now')
+    }
+    // Losing the race needs no message: the screen already shows who took it.
+    this.#mic.take(member.booking.personId)
+  }
+
+  #micChanged(change: 'taken' | 'released' | 'status'): void {
+    if (!this.#mic) return
+    if (change !== 'status' && this.phase === 'circle') this.#planFarewell(change)
+    this.#broadcast({ type: 'mic', mic: this.#mic.state })
+  }
+
+  /** While someone speaks, the farewell waits for them, up to the limit. */
+  #planFarewell(change: 'taken' | 'released'): void {
+    const { startsAt, kind } = this.#circle
+    if (startsAt === null) return
+    const farewellAt =
+      change === 'taken' ? latestFarewell(kind, startsAt) : Math.max(planFarewell(kind, startsAt), this.#now())
+    if (farewellAt === this.#circle.farewellAt) return
+    this.#circle = { ...this.#circle, farewellAt }
+    this.#store.setTiming(this.id, startsAt, farewellAt)
+    this.#broadcast({ type: 'circle', circle: this.info })
+    this.#schedule()
+  }
+
+  #voiceIds(): Map<string, string> {
+    return new Map(
+      [...this.#members.values()].filter(present).map(({ booking }) => [booking.personId, booking.voiceId]),
+    )
+  }
+
   #hear(member: Member, momentId: string): void {
     const moment = this.#moments.find((m) => m.id === momentId)
     if (!moment || !present(member) || moment.personId === member.booking.personId) return
@@ -215,6 +307,7 @@ export class Room {
     const { booking } = member
     const phase = this.phase
     if (!booking.lit || booking.out || (phase !== 'circle' && phase !== 'farewell')) return
+    this.#mic?.release(booking.personId)
     booking.out = true
     this.#store.markOut(booking.personId)
     this.#broadcastPeople()
@@ -248,6 +341,7 @@ export class Room {
       me: this.#me(member),
       people: this.#people(),
       moments: present(member) ? this.#moments : [],
+      mic: this.#mic?.state ?? null,
     })
   }
 
@@ -260,6 +354,7 @@ export class Room {
       .filter(({ booking, connection }) => booking.lit || connection)
       .map(({ booking, connection }) => ({
         id: booking.personId,
+        voiceId: booking.voiceId,
         name: booking.name,
         lit: booking.lit,
         out: booking.out,

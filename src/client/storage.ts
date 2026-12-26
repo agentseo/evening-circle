@@ -3,11 +3,6 @@ export interface Session {
   key: string
 }
 
-export interface FirstStep {
-  text: string
-  savedAt: number
-}
-
 /** Private windows can refuse storage. The circle still works, it just can't survive a reload. */
 function slot<T>(name: string) {
   return {
@@ -31,4 +26,3 @@ function slot<T>(name: string) {
 }
 
 export const sessionSlot = slot<Session>('circle.session')
-export const firstStepSlot = slot<FirstStep>('circle.first-step')

@@ -8,6 +8,7 @@ export interface CircleRow extends Timing {
 
 export interface BookingRow {
   personId: string
+  voiceId: string
   circleId: string
   name: string
   lit: boolean
@@ -46,6 +47,7 @@ export class Store {
       CREATE TABLE IF NOT EXISTS bookings (
         key_hash TEXT PRIMARY KEY,
         person_id TEXT NOT NULL UNIQUE,
+        voice_id TEXT NOT NULL UNIQUE,
         circle_id TEXT NOT NULL REFERENCES circles(id),
         name TEXT NOT NULL,
         booked_at INTEGER NOT NULL,
@@ -98,8 +100,8 @@ export class Store {
     const key = randomId(24)
     const personId = randomId(6)
     this.#db
-      .prepare('INSERT INTO bookings (key_hash, person_id, circle_id, name, booked_at) VALUES (?, ?, ?, ?, ?)')
-      .run(hash(key), personId, circleId, name, now)
+      .prepare('INSERT INTO bookings (key_hash, person_id, voice_id, circle_id, name, booked_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(hash(key), personId, randomId(9), circleId, name, now)
     return { key, personId }
   }
 
@@ -186,6 +188,7 @@ function toCircle(row: Row): CircleRow {
 function toBooking(row: Row): BookingRow {
   return {
     personId: String(row.person_id),
+    voiceId: String(row.voice_id),
     circleId: String(row.circle_id),
     name: String(row.name),
     lit: row.lit === 1,

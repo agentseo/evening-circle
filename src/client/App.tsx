@@ -29,6 +29,7 @@ export function App() {
   return (
     <RoomView
       {...room}
+      session={session}
       onCancel={async () => {
         if (await cancelBooking(session.key)) enter(null)
       }}

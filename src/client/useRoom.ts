@@ -4,6 +4,7 @@ import {
   type CircleInfo,
   type ClientMessage,
   type Me,
+  type MicState,
   type Moment,
   type Person,
   type RoomError,
@@ -16,6 +17,8 @@ export interface RoomState {
   me: Me
   people: Person[]
   moments: Moment[]
+  /** Null when this circle has no voice. */
+  mic: MicState | null
 }
 
 export type RoomEnd = 'unknown' | 'over' | 'replaced'
@@ -46,8 +49,8 @@ function reduce(model: Model, action: Action): Model {
     case 'end':
       return { ...model, online: false, end: action.end }
     case 'state': {
-      const { circle, me, people, moments } = action
-      return { ...model, online: true, end: null, room: { circle, me, people, moments } }
+      const { circle, me, people, moments, mic } = action
+      return { ...model, online: true, end: null, room: { circle, me, people, moments, mic } }
     }
     case 'error':
       return { ...model, notice: { kind: 'error', code: action.code, at: Date.now() } }
@@ -65,6 +68,8 @@ function reduce(model: Model, action: Action): Model {
       return { ...model, room: { ...room, circle: action.circle } }
     case 'me':
       return { ...model, room: { ...room, me: action.me } }
+    case 'mic':
+      return { ...model, room: { ...room, mic: action.mic } }
     case 'moment':
       return { ...model, room: { ...room, moments: [...room.moments, action.moment] } }
   }

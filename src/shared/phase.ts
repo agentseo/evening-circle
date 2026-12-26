@@ -20,12 +20,18 @@ const SECOND = 1000
 const MINUTE = 60 * SECOND
 
 export const DURATIONS = {
-  evening: { gather: 5 * MINUTE, silence: 2 * MINUTE, circle: 15 * MINUTE, farewell: 3 * MINUTE },
-  practice: { gather: 20 * SECOND, silence: 15 * SECOND, circle: 90 * SECOND, farewell: 40 * SECOND },
-} as const satisfies Record<CircleKind, Record<'gather' | 'silence' | 'circle' | 'farewell', number>>
+  evening: { gather: 5 * MINUTE, silence: 2 * MINUTE, circle: 15 * MINUTE, limit: 30 * MINUTE, farewell: 3 * MINUTE },
+  practice: { gather: 20 * SECOND, silence: 15 * SECOND, circle: 90 * SECOND, limit: 4 * MINUTE, farewell: 40 * SECOND },
+} as const satisfies Record<CircleKind, Record<'gather' | 'silence' | 'circle' | 'limit' | 'farewell', number>>
 
+/** Normally the farewell. If someone is still speaking, only the last call: they may finish. */
 export function planFarewell(kind: CircleKind, startsAt: number): number {
   return startsAt + DURATIONS[kind].silence + DURATIONS[kind].circle
+}
+
+/** Whoever is speaking, the farewell begins by this time. People were promised sleep. */
+export function latestFarewell(kind: CircleKind, startsAt: number): number {
+  return startsAt + DURATIONS[kind].limit
 }
 
 export interface Boundaries {

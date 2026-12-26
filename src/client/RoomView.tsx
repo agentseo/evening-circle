@@ -1,19 +1,21 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { type Phase, boundaries, phaseAt } from '../shared/phase.ts'
+import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { LIMITS, type Moment } from '../shared/protocol.ts'
 import { askForMotion, isTouch, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { Field, type Mood } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
-import { firstStepSlot } from './storage.ts'
+import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
+import { useVoice } from './useVoice.ts'
 import { words } from './words.ts'
 
 const WRAP_UP_MS = 15 * 60_000
 const NOTICE_MS = 4_000
+const CLOSING_MS = 2 * 60_000
 
-type Props = ReturnType<typeof useRoom> & { onCancel: () => void }
+type Props = ReturnType<typeof useRoom> & { session: Session; onCancel: () => void }
 
-export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -23,7 +25,18 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
   const [opened, setOpened] = useState<string | null>(null)
   const soundOn = useSoundOn()
-  const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now)
+  const mic = room?.mic ?? null
+  const talking = mic?.status === 'held'
+  const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now, talking)
+  const voice = useVoice({
+    session,
+    active: mic !== null && lit && !out && (phase === 'silence' || phase === 'circle'),
+    mic,
+    meId: room?.me.id ?? null,
+    people: room?.people ?? [],
+    hidden,
+    send,
+  })
 
   useVisibleArea()
   useWakeLock(lit && !out)
@@ -56,7 +69,11 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
   const marks = boundaries(room.circle)
   const untilStart = marks ? marks.silenceAt - time : null
   const mood: Mood = phase === 'silence' ? 'breathing' : phase === 'farewell' ? 'dark' : 'open'
-  const speaking = lit && phase === 'circle' ? moment : null
+  const speaking = lit && phase === 'circle' && !talking ? moment : null
+  const holder = phase === 'circle' && talking ? room.people.find((p) => p.id === mic.holderId) : undefined
+  const { startsAt, farewellAt, kind } = room.circle
+  const lastCall = startsAt !== null && time >= planFarewell(kind, startsAt)
+  const untilFarewell = farewellAt === null ? null : farewellAt - time
   const person = room.people.find((p) => p.id === opened)
 
   return (
@@ -65,14 +82,21 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
         people={room.people}
         meId={me.id}
         mood={mood}
-        speakerId={speaking?.personId ?? null}
+        speakerId={holder?.id ?? speaking?.personId ?? null}
         hidden={hidden}
         flare={heardAt}
         onPerson={setOpened}
       />
       {!online && <Reconnecting />}
-      {online && lit && !soundOn && phase !== 'farewell' && (
-        <button type="button" className="quiet sound" onClick={unlockSound}>
+      {online && lit && (!soundOn || voice.blocked) && phase !== 'farewell' && (
+        <button
+          type="button"
+          className="quiet sound"
+          onClick={() => {
+            unlockSound()
+            voice.unblock()
+          }}
+        >
           {words.sound}
         </button>
       )}
@@ -86,7 +110,6 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
                 ? words.booked.wrapUp(duration(untilStart))
                 : words.booked.startsIn(duration(untilStart))}
             </p>
-            <FirstStep />
             <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
               {words.booked.calendar}
             </a>
@@ -113,7 +136,6 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
           <>
             <h1>{words.gather.lit}</h1>
             <p>{words.gather.waiting(duration(untilStart))}</p>
-            <FirstStep />
           </>
         )}
 
@@ -126,7 +148,24 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
 
         {phase === 'circle' && lit && (
           <>
-            {speaking ? (
+            {holder ? (
+              <div className="spoken">
+                <h1>{voice.mine ? words.mic.mine : words.mic.speaking(holder.name)}</h1>
+                <p>{!voice.mine ? words.circle.meanwhile : voice.open ? words.mic.open : words.mic.opening}</p>
+                {voice.mine && voice.turnsOffIn !== null ? (
+                  <>
+                    <p className="still-there">{words.mic.stillThere(duration(voice.turnsOffIn))}</p>
+                    <button type="button" className="button" onClick={voice.stay}>
+                      {words.mic.stay}
+                    </button>
+                  </>
+                ) : (
+                  voice.mine &&
+                  untilFarewell !== null &&
+                  untilFarewell < CLOSING_MS && <p className="aside">{words.mic.closing(duration(untilFarewell))}</p>
+                )}
+              </div>
+            ) : speaking ? (
               <Spoken
                 key={speaking.id}
                 moment={speaking}
@@ -143,13 +182,47 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
                 <p>{words.circle.quiet}</p>
               </div>
             )}
-            <Composer
-              left={room.me.momentsLeft}
-              online={online}
-              arrived={(id) => room.moments.some((m) => m.id === `${me.id}.${id}`)}
-              refusedAt={notice?.kind === 'error' ? notice.at : 0}
-              onShare={(id, text) => send({ type: 'moment', id, text })}
-            />
+            {mic && (
+              <div className="mic">
+                {voice.mine ? (
+                  <button type="button" className="primary" onClick={voice.putDown}>
+                    {words.mic.putDown}
+                  </button>
+                ) : talking ? null : !room.me.onTime ? (
+                  <p className="aside">{words.mic.late}</p>
+                ) : lastCall ? (
+                  <p className="aside">{words.mic.lastCall}</p>
+                ) : mic.status === 'off' ? (
+                  <p className="aside">{words.mic.off}</p>
+                ) : (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!online || !voice.connected || voice.asking || mic.status !== 'free'}
+                    onClick={voice.take}
+                  >
+                    {voice.asking
+                      ? words.mic.asking
+                      : !voice.connected
+                        ? words.mic.connecting
+                        : mic.status === 'free'
+                          ? words.mic.take
+                          : words.mic.settling}
+                  </button>
+                )}
+                {voice.problem && !talking && <p className="aside">{words.mic[voice.problem]}</p>}
+              </div>
+            )}
+            {/* Whoever speaks doesn't write, but their unfinished words are kept. */}
+            <div className="writing" hidden={voice.mine}>
+              <Composer
+                left={room.me.momentsLeft}
+                online={online}
+                arrived={(id) => room.moments.some((m) => m.id === `${me.id}.${id}`)}
+                refusedAt={notice?.kind === 'error' ? notice.at : 0}
+                onShare={(id, text) => send({ type: 'moment', id, text })}
+              />
+            </div>
             <button type="button" className="quiet" onClick={goodNight}>
               {words.circle.leave}
             </button>
@@ -262,7 +335,7 @@ function Composer({ left, online, arrived, refusedAt, onShare }: ComposerProps) 
       />
       <div>
         <span className="aside">{words.circle.left(left)}</span>
-        <button type="submit" className="primary" disabled={!text.trim() || sending !== null}>
+        <button type="submit" className="button" disabled={!text.trim() || sending !== null}>
           {words.circle.share}
         </button>
       </div>
@@ -273,25 +346,6 @@ function Composer({ left, online, arrived, refusedAt, onShare }: ComposerProps) 
 function PersonMoments({ moments }: { moments: Moment[] }) {
   if (moments.length === 0) return <p className="aside">{words.person.quiet}</p>
   return moments.map((moment) => <p key={moment.id}>{moment.text}</p>)
-}
-
-function FirstStep() {
-  const [text, setText] = useState(() => firstStepSlot.read()?.text ?? '')
-  return (
-    <label className="text-field">
-      {words.firstStep.label}
-      <input
-        value={text}
-        maxLength={140}
-        onChange={(event) => {
-          setText(event.target.value)
-          const step = event.target.value.trim()
-          firstStepSlot.write(step ? { text: step, savedAt: Date.now() } : null)
-        }}
-      />
-      <small>{words.firstStep.hint}</small>
-    </label>
-  )
 }
 
 function Reconnecting() {
@@ -348,7 +402,12 @@ function useBells(phase: Phase | null, active: boolean): void {
 const RECENT_MS = 20_000
 
 /** Shows moments one at a time, so that everyone gets the room to be read. */
-function useSpokenMoment(moments: Moment[] | null, hidden: ReadonlySet<string>, now: () => number) {
+function useSpokenMoment(
+  moments: Moment[] | null,
+  hidden: ReadonlySet<string>,
+  now: () => number,
+  paused: boolean,
+) {
   const [current, setCurrent] = useState<Moment | null>(null)
   const [answered, setAnswered] = useState(false)
   const seen = useRef(new Set<string>())
@@ -372,15 +431,15 @@ function useSpokenMoment(moments: Moment[] | null, hidden: ReadonlySet<string>, 
   }, [])
 
   useEffect(() => {
-    if (!current && waiting.some((m) => !seen.current.has(m.id))) advance()
-  }, [current, waiting, advance])
+    if (!paused && !current && waiting.some((m) => !seen.current.has(m.id))) advance()
+  }, [paused, current, waiting, advance])
   useEffect(() => {
-    if (!current) return
+    if (paused || !current) return
     const behind = queue.current.filter((m) => !seen.current.has(m.id)).length
     const comfortable = Math.min(5_000 + current.text.length * 55, 16_000)
     const timer = setTimeout(advance, behind > 3 ? Math.max(comfortable / 2, 3_000) : comfortable)
     return () => clearTimeout(timer)
-  }, [current, advance])
+  }, [paused, current, advance])
 
   const visible = current && !hidden.has(current.personId) ? current : null
   return { moment: visible, answered, answer: () => setAnswered(true) }

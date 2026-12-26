@@ -7,6 +7,7 @@ import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, type ServerMessage, cleanName, hasLink } from '../shared/protocol.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import type { Store } from './store.ts'
+import type { Voice } from './voice.ts'
 
 const DIST = join(import.meta.dirname, '../../dist')
 const JOIN_WITHIN_MS = 5_000
@@ -17,13 +18,15 @@ const BOOKINGS_PER_ADDRESS = { count: 60, windowMs: 10 * 60_000 }
 export interface AppOptions {
   store: Store
   eveningAt: number | null
+  /** Without it the circle runs on written moments alone. */
+  voice?: Voice | null
   now?: () => number
 }
 
-export async function createApp({ store, eveningAt, now = Date.now }: AppOptions): Promise<FastifyInstance> {
+export async function createApp({ store, eveningAt, voice = null, now = Date.now }: AppOptions): Promise<FastifyInstance> {
   // Request logs would carry room ids and timing of real people, so only failures are reported.
   const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
-  const circles = new Circles(store, eveningAt, now)
+  const circles = new Circles(store, eveningAt, now, voice)
   const allowBooking = limiter(BOOKINGS_PER_ADDRESS, now)
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
@@ -62,6 +65,13 @@ export async function createApp({ store, eveningAt, now = Date.now }: AppOptions
     if (!room) return reply.code(410).send({ error: 'over' })
     room.cancel(booking.personId)
     return reply.code(204).send()
+  })
+
+  app.post<{ Params: { id: string } }>('/api/circles/:id/voice-token', async (request, reply) => {
+    const booking = store.findBooking(bearer(request) ?? '')
+    if (booking?.circleId !== request.params.id) return reply.code(404).send({ error: 'unknown' })
+    const pass = await circles.get(booking.circleId)?.voicePass(booking.personId)
+    return pass ?? reply.code(409).send({ error: 'not-now' })
   })
 
   app.get<{ Params: { id: string } }>('/api/circles/:id/calendar.ics', async (request, reply) => {
@@ -186,6 +196,9 @@ function parse(raw: string): ClientMessage | null {
     case 'ping':
       return typeof m.t === 'number' ? { type: 'ping', t: m.t } : null
     case 'light':
+    case 'takeMic':
+    case 'micOpen':
+    case 'releaseMic':
     case 'goodnight':
       return { type: m.type }
     default:
