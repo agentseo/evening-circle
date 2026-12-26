@@ -12,7 +12,7 @@ const GIVE_UP_MS = 20_000
 /** 'failed' is worth trying again by itself, 'refused' is not. */
 type Outcome = 'done' | 'failed' | 'refused'
 
-/** Whose diary was opened last in this browser, in any tab. */
+/** Only a bell for the other tabs, so that they ask who is signed in now. Nothing is decided by it. */
 const signedIn = slot<string>('circle.diaryOf')
 
 let chosen: string | null | undefined = null
@@ -43,8 +43,6 @@ function halt(): void {
 }
 
 export function openAccount(accountId: string | null | undefined): void {
-  // Another tab may have noted something older over this.
-  if (accountId && signedIn.read() !== accountId) signedIn.write(accountId)
   if (accountId === chosen) return
   const before = chosen
   chosen = accountId
@@ -54,8 +52,7 @@ export function openAccount(accountId: string | null | undefined): void {
   setSkew(0)
   account = accountId ?? null
   if (account) lastAccount = account
-  // Someone else may have signed in elsewhere already, and that note is not ours to erase.
-  if (accountId === null && before && signedIn.read() === before) signedIn.write('')
+  if (accountId || (accountId === null && before)) signedIn.write(accountId ?? '')
   openDiary(accountId)
   void syncDiary()
 }
@@ -65,9 +62,6 @@ export function useDiaryAccount(accountId: string | null | undefined): void {
   // Before the effects of the screens below, which may already write.
   useLayoutEffect(() => openAccount(accountId), [accountId])
 }
-
-/** Another tab may have signed in as someone else, and the cookie goes with that. */
-const ours = (id: string) => (signedIn.read() ?? id) === id
 
 async function exchange(id: string, mine: number, controller: AbortController): Promise<Outcome> {
   const giveUp = setTimeout(() => controller.abort(), GIVE_UP_MS)
@@ -81,7 +75,7 @@ async function exchange(id: string, mine: number, controller: AbortController): 
     })
     if (!response.ok) return response.status >= 500 || response.status === 429 ? 'failed' : 'refused'
     const answer = (await response.json()) as SyncResponse
-    if (mine !== generation || !ours(id)) return 'refused'
+    if (mine !== generation) return 'refused'
     setSkew(answer.now - Date.now())
     held = new Map(answer.rows.map((row: Row) => [row.id, JSON.stringify(row)]))
     takeAnswer(id, sent, answer)
@@ -110,7 +104,7 @@ export function syncDiary(): Promise<Outcome> {
     return running
   }
   const id = account
-  if (!id || left || !ours(id)) return Promise.resolve('refused')
+  if (!id || left) return Promise.resolve('refused')
   clearTimeout(timer)
   timer = undefined
   const mine = generation

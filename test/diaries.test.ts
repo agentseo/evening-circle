@@ -426,9 +426,10 @@ test('when signing out fails, the diary stays and is still sent', async () => {
 
 test('a tab that wakes up late does not stop the next person’s diary', async () => {
   const [ana, bo] = [someone(), someone()]
-  await signIn(ana)
-  // In another tab Ana has left and Bo has come in.
-  disk.set('circle.diaryOf', JSON.stringify(bo))
-  openAccount(null)
-  assert.equal(JSON.parse(disk.get('circle.diaryOf')!), bo)
+  await signIn(bo)
+  // Another tab still took the browser for Ana's when it wrote this.
+  disk.set('circle.diaryOf', JSON.stringify(ana))
+  keepCircle(circle('a'), 'me', [])
+  assert.equal(await syncDiary(), 'done')
+  assert.equal(entries(stored(bo)).length, 1)
 })

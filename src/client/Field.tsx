@@ -122,7 +122,8 @@ export function Field({ people, meId, breathingFrom, now, speakerId, hidden, fla
         glow.set(person.id, light)
 
         const y = restY + (still ? 0 : Math.sin(time / 1900 + phase) * 2.2 * scale)
-        if (!person.lit) ember(pen, x, y, scale, person.online ? 0.42 : 0.2)
+        // After the good night a faint trace stays: the person can still be reported.
+        if (!person.lit || person.out) ember(pen, x, y, scale, person.out ? 0.16 : person.online ? 0.42 : 0.2)
         if (light < 0.01) continue
         const flicker = still ? 1 : 1 + 0.05 * Math.sin(time / 130 + phase) + 0.04 * Math.sin(time / 71 + phase * 3)
         const sinceFlare = time - flaredAt.current

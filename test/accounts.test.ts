@@ -549,3 +549,20 @@ test('a lamp that could not be kept can be lit again', async (t) => {
   ana.send({ type: 'light' })
   await ana.until((m) => m.type === 'state' && m.people.some((p) => p.id === ana.id && p.lit))
 })
+
+test('a practice whose beginning could not be kept begins at the next try', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const s = await serve({ eveningAt: null })
+  const cookie = await signIn(s.base, 'ana@example.org')
+  const { key } = (await (await s.book(cookie)).json()) as { key: string }
+  const ana = await s.connect(key, s.circleId, cookie)
+  const setTiming = t.mock.method(s.store, 'setTiming', () => {
+    throw new Error('disk full')
+  })
+  ana.send({ type: 'light' })
+  await ana.until((m) => m.type === 'error' && m.code === 'failed')
+  setTiming.mock.restore()
+  ana.send({ type: 'light' })
+  await ana.until((m) => m.type === 'circle' && m.circle.startsAt !== null)
+  assert.notEqual(s.store.circle(s.circleId)?.startsAt, null)
+})

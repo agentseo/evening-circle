@@ -397,8 +397,9 @@ export class Room {
     const { kind } = this.#circle
     const startsAt = this.#now() + DURATIONS[kind].gather
     const farewellAt = planFarewell(kind, startsAt)
-    this.#circle = { ...this.#circle, startsAt, farewellAt }
+    // Kept first: a circle that began only in memory would never end.
     this.#store.setTiming(this.id, startsAt, farewellAt)
+    this.#circle = { ...this.#circle, startsAt, farewellAt }
     this.#broadcast({ type: 'circle', circle: this.info })
     this.#schedule()
   }
