@@ -420,11 +420,19 @@ function createAuth(db: DatabaseSync, { secret, mail, publicUrl, google }: Accou
     // Google tells us only the address. Everything else it would say is neither asked for nor kept.
     ...(google && {
       socialProviders: {
-        google: { ...google, disableDefaultScope: true, scope: ['openid', 'email'], includeGrantedScopes: false, prompt: 'select_account' as const },
+        google: {
+          ...google,
+          disableDefaultScope: true,
+          scope: ['openid', 'email'],
+          includeGrantedScopes: false,
+          prompt: 'select_account' as const,
+          // An address Google has not confirmed is no address: anybody could have written it there.
+          mapProfileToUser: (profile: { email_verified?: boolean }) => (profile.email_verified === true ? {} : { email: '' }),
+        },
       },
     }),
     databaseHooks: {
-      user: { create: { before: async (user) => ({ data: { ...user, name: '', image: null } }) } },
+      user: { create: { before: async (user) => (user.emailVerified ? { data: { ...user, name: '', image: null } } : false) } },
       account: {
         create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
         update: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },

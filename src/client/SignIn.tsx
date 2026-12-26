@@ -8,7 +8,7 @@ const RESEND_S = 30
 
 interface SignInProps {
   /** Google has just sent the person back without letting them in. */
-  failed?: boolean
+  failed?: SignInError | null
   /** Called before leaving for Google, to remember what the person came for. */
   onLeave?: () => void
   onBack?: () => void
@@ -16,7 +16,7 @@ interface SignInProps {
 }
 
 /** An address, then the code sent to it. Success is heard through the account itself. */
-export function SignIn({ failed = false, onLeave, onBack, tabs }: SignInProps) {
+export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
   const { canSignIn, google } = useAccount()
   const [email, setEmail] = useState('')
   /** The address a code went to, or null while none has. */
@@ -24,13 +24,20 @@ export function SignIn({ failed = false, onLeave, onBack, tabs }: SignInProps) {
   const [code, setCode] = useState('')
   const [wait, setWait] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<SignInError | null>(failed ? 'google' : null)
+  const [error, setError] = useState<SignInError | null>(failed)
 
   useEffect(() => {
     if (wait <= 0) return
     const timer = setTimeout(() => setWait(wait - 1), 1_000)
     return () => clearTimeout(timer)
   }, [wait])
+
+  // Back from Google by the browser's own "back": the page is as it was left.
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => event.persisted && setBusy(false)
+    window.addEventListener('pageshow', shown)
+    return () => window.removeEventListener('pageshow', shown)
+  }, [])
 
   const send = async (to: string) => {
     setBusy(true)
@@ -76,9 +83,10 @@ export function SignIn({ failed = false, onLeave, onBack, tabs }: SignInProps) {
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true)
-                  onLeave?.()
-                  setError(await goToGoogle())
-                  setBusy(false)
+                  const failed = await goToGoogle(onLeave)
+                  setError(failed)
+                  // Otherwise the page is already leaving, and a second tap would spoil the first.
+                  if (failed) setBusy(false)
                 }}
               >
                 {words.signIn.google}

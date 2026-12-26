@@ -44,6 +44,10 @@ export function rememberCircle(circleId: string): void {
     // They will find it in the list or by the link.
   }
 }
+/** Whoever comes next on this device was not going there. */
+export function forgetCircle(): void {
+  remembered()
+}
 function remembered(): string | undefined {
   try {
     const circleId = sessionStorage.getItem(REMEMBERED) ?? undefined

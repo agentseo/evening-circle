@@ -86,11 +86,12 @@ export async function signIn(email: string, code: string): Promise<SignInError |
 }
 
 /** Leaves for Google. It comes back to the first screen. */
-export async function goToGoogle(): Promise<SignInError | null> {
+export async function goToGoogle(onLeave?: () => void): Promise<SignInError | null> {
   const response = await call('/api/auth/google', 'POST', {})
   const { url } = ((await response?.json().catch(() => null)) ?? {}) as { url?: string }
   if (response?.status === 429) return 'slow-down'
   if (!response?.ok || !url) return response ? 'google' : 'network'
+  onLeave?.()
   location.assign(url)
   return null
 }

@@ -71,9 +71,15 @@ test('a code and Google lead to the same account', async () => {
 test('an address Google has not confirmed, or a foreign answer, lets nobody in', async () => {
   const s = await serve()
   await signIn(s.base, 'ana@example.org')
-  person = { sub: '2', email: 'ana@example.org', email_verified: false }
-  const unproved = await s.throughGoogle()
-  assert.equal(await s.me(unproved.cookie), null)
+  for (const email of ['ana@example.org', 'new@example.org']) {
+    person = { sub: '2', email, email_verified: false }
+    const unproved = await s.throughGoogle()
+    assert.deepEqual([unproved.location, await s.me(unproved.cookie)], ['/?error=google', null])
+    assert.ok(!/session_token/.test(unproved.cookie))
+    // The one who really has this address is not kept out by it.
+    person = { sub: `real-${email}`, email, email_verified: true }
+    assert.equal((await s.me((await s.throughGoogle()).cookie))?.email, email)
+  }
   person = { sub: '1', email: 'ana@example.org', email_verified: true }
   const forged = await s.throughGoogle(() => 'made-up')
   assert.deepEqual([forged.location, await s.me(forged.cookie)], ['/?error=google', null])

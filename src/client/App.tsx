@@ -16,7 +16,7 @@ import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
 import { forgetAllReminders, forgetReminders } from './native.ts'
-import { rememberCircle, useNav } from './nav.ts'
+import { forgetCircle, rememberCircle, useNav } from './nav.ts'
 import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
 import { words } from './words.ts'
@@ -40,10 +40,19 @@ export function App() {
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
   /** Google has sent the person back without letting them in: the sign-in screen says so. */
-  const [refused] = useState(() => new URLSearchParams(location.search).has('error'))
+  const [refused, setRefused] = useState<'google' | 'slow-down' | null>(() => {
+    const error = new URLSearchParams(location.search).get('error')
+    return error === null ? null : error === 'slow-down' ? error : 'google'
+  })
   useEffect(() => {
     if (refused) toTab('you')
   }, [refused, toTab])
+  // What one person was doing here is nothing to the next.
+  useEffect(() => {
+    if (account === undefined) return
+    forgetCircle()
+    if (account) setRefused(null)
+  }, [account?.id, account === undefined])
 
   const enter = useCallback((next: Session | null) => {
     sessionSlot.write(next)
@@ -197,7 +206,7 @@ export function App() {
         settle({ circleId, key: result.key, accountId: agree.to === 'alone' ? null : (account?.id ?? null) })
         return null
       }
-      return <Agreement solo={agree.to === 'alone'} signedIn={!!account} known={account?.name ?? null} claim={claim} onBack={back} />
+      return <Agreement key={`${me} ${account?.name}`} solo={agree.to === 'alone'} signedIn={!!account} known={account?.name ?? null} claim={claim} onBack={back} />
     }
     if (place.make) {
       return (
