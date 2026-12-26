@@ -90,6 +90,13 @@ try {
   await says(ana.page, 'Is your day done?')
   await light(ana)
   await says(ana.page, 'Your day is done.')
+  // While the lamp is lit, the phone's "back" does not lead out of the room.
+  for (let i = 0; i < 3; i++) {
+    await ana.page.evaluate(() => history.back())
+    await ana.page.waitForTimeout(150)
+  }
+  await says(ana.page, 'Your day is done.')
+  assert.equal(await ana.page.getByRole('button', { name: 'Diary', exact: true }).count(), 0)
   await says(niran.page, /Silence begins in/)
   await light(niran)
   await ana.page.getByRole('button', { name: 'Tense', exact: true }).click()

@@ -32,6 +32,7 @@ const AGREEMENT = {
     agreed: { const: true },
   },
 } as const
+const MAKE_REFUSED = { time: 400, taken: 409, enough: 429 } as const
 const ADDRESS = { type: 'string', maxLength: 254, pattern: '^\\s*[^\\s@]+@[^\\s@]+\\.[^\\s@]+\\s*$' } as const
 
 export interface AppOptions {
@@ -67,6 +68,11 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const sameOrigin = ourOwn(publicUrl)
   const refuse = (reply: FastifyReply, status: number, error: ApiError) => reply.code(status).send({ error })
   const isOut = ({ accountId, removed }: BookingRow) => removed || (accountId !== null && !!accounts?.isBlocked(accountId))
+
+  const mayBook = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!(await who(request))) return refuse(reply, 401, 'sign-in')
+    if (!allowBooking(request.ip)) return refuse(reply, 429, 'slow-down')
+  }
 
   // Cookies come along with requests from any page, so only our own pages may change anything.
   app.addHook('onRequest', async (request, reply) => {
@@ -177,14 +183,52 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
 
+  app.get('/api/circles', async (request) => ({ now: now(), circles: circles.list((await who(request))?.id ?? null) }))
+
+  /** Whoever knows the id was given the link. */
+  app.get<{ Params: { id: string } }>('/api/circles/:id', async (request, reply) => {
+    const room = circles.get(request.params.id)
+    if (!room || room.info.solo || room.phase === 'closed') return refuse(reply, 404, 'unknown')
+    const circle = circles.seen(room, (await who(request))?.id ?? null)
+    return { now: now(), circle, by: room.inviter }
+  })
+
+  app.post<{ Body: { startsAt: number; open: boolean } }>(
+    '/api/circles',
+    {
+      schema: {
+        body: {
+          ...AGREEMENT,
+          required: [...AGREEMENT.required, 'startsAt', 'open'],
+          properties: { ...AGREEMENT.properties, startsAt: { type: 'integer' }, open: { type: 'boolean' } },
+        },
+      },
+      preValidation: mayBook,
+    },
+    async (request, reply) => {
+      const account = await who(request)
+      if (!account) return refuse(reply, 401, 'sign-in')
+      const name = nameIn(request)
+      if (!name) return refuse(reply, 400, 'name')
+      if (account.blocked) return refuse(reply, 403, 'blocked')
+      const made = circles.make(account.id, name, request.body.startsAt, request.body.open)
+      return reply.code('error' in made ? MAKE_REFUSED[made.error] : 201).send(made)
+    },
+  )
+
+  /** Back to a place this person already has, from this device or another. */
+  app.post<{ Params: { id: string } }>('/api/circles/:id/enter', async (request, reply) => {
+    const account = await who(request)
+    if (!account) return refuse(reply, 401, 'sign-in')
+    const key = circles.get(request.params.id)?.enter(account.id)
+    return key ? reply.code(201).send({ key }) : refuse(reply, 404, 'unknown')
+  })
+
   app.post<{ Params: { id: string } }>(
     '/api/circles/:id/bookings',
     {
       schema: { body: AGREEMENT },
-      preValidation: async (request, reply) => {
-        if (!(await who(request))) return refuse(reply, 401, 'sign-in')
-        if (!allowBooking(request.ip)) return refuse(reply, 429, 'slow-down')
-      },
+      preValidation: mayBook,
     },
     async (request, reply) => {
       const account = await who(request)
@@ -239,7 +283,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get<{ Params: { id: string } }>('/api/circles/:id/calendar.ics', async (request, reply) => {
     const circle = store.circle(request.params.id)
-    const event = circle && calendarEvent(circle, `${request.protocol}://${request.host}/`, now())
+    const event = circle && calendarEvent(circle, `${request.protocol}://${request.host}/#c=${circle.id}`, now())
     if (!event) return reply.code(404).send({ error: 'unknown' })
     return reply
       .type('text/calendar; charset=utf-8')

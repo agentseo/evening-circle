@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import type { AddressInfo } from 'node:net'
+import { after, test } from 'node:test'
+import { createApp } from '../src/server/app.ts'
+import { Store } from '../src/server/store.ts'
+import { ACCOUNT_HEADER, type MeResponse } from '../src/shared/account.ts'
+import type { Listed } from '../src/shared/protocol.ts'
+import { post, signIn, testAccounts } from './sign-in.ts'
+
+const MIN = 60_000
+const STEP = 5 * MIN
+const AGREED = { adult: true, agreed: true }
+const cleanups: (() => unknown)[] = []
+after(() => Promise.all(cleanups.map((c) => c())))
+
+async function serve({ eveningIn = null, store = new Store(':memory:') }: { eveningIn?: number | null; store?: Store } = {}) {
+  // On a five-minute mark, so that times are easy to name.
+  const clock = { now: Math.ceil(Date.now() / STEP) * STEP }
+  const at = (minutes: number) => clock.now + minutes * MIN
+  const accounts = await testAccounts({ now: () => clock.now })
+  const app = await createApp({ store, eveningAt: eveningIn === null ? null : at(eveningIn), accounts, now: () => clock.now })
+  await app.listen({ host: '127.0.0.1', port: 0 })
+  cleanups.push(() => app.close())
+  const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
+  const person = async (email: string) => {
+    const cookie = await signIn(base, `${email}@example.org`)
+    const ask = async (path: string, init: RequestInit = {}) => {
+      const answer = await fetch(base + path, { ...init, headers: { cookie, ...init.headers } })
+      return { status: answer.status, ...((await answer.json().catch(() => ({}))) as Record<string, unknown>) }
+    }
+    const say = async (path: string, body: unknown) => {
+      const answer = await post(base + path, body, { cookie })
+      return { status: answer.status, ...((await answer.json()) as { key: string; circleId: string; error: string }) }
+    }
+    return {
+      list: async () => ((await ask('/api/circles')) as unknown as { circles: Listed[] }).circles,
+      look: (id: string) => ask(`/api/circles/${id}`) as Promise<{ status: number; circle: Listed; by: string | null }>,
+      make: (startsAt: number, open: boolean) => say('/api/circles', { startsAt, open, name: email, ...AGREED }),
+      book: (id: string) => say(`/api/circles/${id}/bookings`, { name: email, ...AGREED }),
+      enter: (id: string) => say(`/api/circles/${id}/enter`, {}),
+      cancel: (key: string) => ask('/api/bookings', { method: 'DELETE', headers: { authorization: `Bearer ${key}` } }),
+      forget: async () => {
+        const { account } = (await ask('/api/me')) as unknown as MeResponse
+        return ask('/api/me', { method: 'DELETE', headers: { [ACCOUNT_HEADER]: account!.id } })
+      },
+    }
+  }
+  const guest = async () => ((await (await fetch(`${base}/api/circles`)).json()) as { circles: Listed[] }).circles
+  return { app, base, clock, at, store, person, guest }
+}
+
+test('an open circle is seen by everyone, a private one only by those who have its link', async () => {
+  const s = await serve()
+  const [ana, niran, mika] = [await s.person('ana'), await s.person('niran'), await s.person('mika')]
+  const open = await ana.make(s.at(60), true)
+  const secret = await ana.make(s.at(120), false)
+  assert.deepEqual([open.status, secret.status], [201, 201])
+
+  assert.deepEqual((await ana.list()).map((c) => [c.id, c.mine]), [[open.circleId, 'going'], [secret.circleId, 'going']])
+  for (const seen of [await niran.list(), await s.guest()]) {
+    assert.deepEqual(seen.map((c) => [c.id, c.open, c.mine, c.booked]), [[open.circleId, true, null, 1]])
+  }
+  const next = await (await fetch(`${s.base}/api/circles/next`)).json()
+  assert.equal(next.circle.id, open.circleId)
+
+  // The link opens it, and says who invites.
+  const page = await niran.look(secret.circleId)
+  assert.deepEqual([page.circle.open, page.circle.mine, page.by], [false, null, 'ana'])
+  assert.equal((await niran.look(open.circleId)).by, null)
+  assert.equal((await niran.book(secret.circleId)).status, 201)
+  assert.ok((await niran.list()).some((c) => c.id === secret.circleId))
+  assert.ok(!(await mika.list()).some((c) => c.id === secret.circleId))
+  assert.equal((await mika.look('nothing')).status, 404)
+})
+
+test('nobody is told whose account made a circle', async () => {
+  const s = await serve()
+  const ana = await s.person('ana')
+  const { circleId } = await ana.make(s.at(60), false)
+  const page = await ana.look(circleId)
+  assert.deepEqual(Object.keys(page.circle).sort(), ['booked', 'farewellAt', 'id', 'kind', 'mine', 'open', 'solo', 'startsAt'])
+})
+
+test('one time has one open circle, and private ones do not count', async () => {
+  const s = await serve()
+  const [ana, niran] = [await s.person('ana'), await s.person('niran')]
+  const secret = await niran.make(s.at(60), false)
+  assert.equal(secret.status, 201)
+  const first = await ana.make(s.at(60), true)
+  assert.equal(first.status, 201)
+  for (const minutes of [35, 60, 85]) {
+    const second = await niran.make(s.at(minutes), true)
+    assert.deepEqual([second.status, second.error, second.circleId], [409, 'taken', first.circleId])
+  }
+  assert.equal((await niran.make(s.at(90), true)).status, 201)
+  assert.equal((await niran.make(s.at(30), true)).status, 201)
+})
+
+test('the official evening counts as an open circle', async () => {
+  const s = await serve({ eveningIn: 60 })
+  const ana = await s.person('ana')
+  const [official] = await ana.list()
+  const refused = await ana.make(s.at(60), true)
+  assert.deepEqual([refused.status, refused.circleId], [409, official?.id])
+  assert.equal((await ana.make(s.at(60), false)).status, 201)
+})
+
+test('a circle begins on a five-minute mark, soon enough and not too soon', async () => {
+  const s = await serve()
+  const ana = await s.person('ana')
+  for (const startsAt of [s.at(0), s.at(-60), s.at(7), s.clock.now + 1.5 * STEP, s.at(8 * 24 * 60)]) {
+    const refused = await ana.make(startsAt, false)
+    assert.deepEqual([refused.status, refused.error], [400, 'time'])
+  }
+  for (const minutes of [5, 10, 7 * 24 * 60]) assert.equal((await ana.make(s.at(minutes), false)).status, 201)
+  assert.deepEqual([(await ana.make(s.at(15), false)).error], ['enough'])
+})
+
+test('a circle nobody is coming to is called off, and its time is free', async () => {
+  const store = new Store(':memory:')
+  const s = await serve({ store })
+  const [ana, niran] = [await s.person('ana'), await s.person('niran')]
+  const made = await ana.make(s.at(60), true)
+  const guest = await niran.book(made.circleId)
+  assert.equal((await ana.cancel(made.key)).status, 204)
+  assert.equal((await ana.look(made.circleId)).status, 200, 'somebody is still coming')
+  assert.equal((await niran.cancel(guest.key)).status, 204)
+  assert.equal((await ana.look(made.circleId)).status, 404)
+  assert.equal(store.circle(made.circleId), null)
+
+  assert.equal(store.totals(made.circleId), null)
+
+  const again = await niran.make(s.at(60), true)
+  assert.equal(again.status, 201)
+  await niran.forget()
+  assert.equal((await ana.make(s.at(60), true)).status, 201)
+})
+
+test('a place can be entered again without the form, and only by its owner', async () => {
+  const s = await serve()
+  const [ana, niran] = [await s.person('ana'), await s.person('niran')]
+  const made = await ana.make(s.at(60), false)
+  const again = await ana.enter(made.circleId)
+  assert.equal(again.status, 201)
+  assert.equal(s.store.findBooking(made.key), null, 'the old key no longer works')
+  assert.equal(s.store.bookings(made.circleId).length, 1)
+  assert.equal((await niran.enter(made.circleId)).status, 404)
+})
+
+test('the official evening takes over an open circle made for its time, never a private one', async () => {
+  const store = new Store(':memory:')
+  const s = await serve({ store })
+  const [ana, niran] = [await s.person('ana'), await s.person('niran')]
+  const secret = await niran.make(s.at(60), false)
+  const open = await ana.make(s.at(60), true)
+  const { Circles } = await import('../src/server/circles.ts')
+  const later = new Circles(store, s.at(60), () => s.clock.now)
+  cleanups.push(() => later.dispose())
+  assert.equal(later.next()?.id, open.circleId)
+  assert.equal(later.list(null).length, 1)
+  // It is held even if everyone cancels.
+  const room = later.get(open.circleId)
+  room?.cancel(store.bookings(open.circleId)[0]!.personId)
+  assert.equal(later.next()?.id, open.circleId)
+  assert.ok(later.get(secret.circleId))
+})

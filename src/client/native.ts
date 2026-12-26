@@ -10,7 +10,7 @@ interface Plugins {
   Filesystem?: {
     writeFile(options: { path: string; data: string; directory: 'CACHE'; encoding: 'utf8' }): Promise<{ uri: string }>
   }
-  Share?: { share(options: { files: string[] }): Promise<unknown> }
+  Share?: { share(options: { files: string[] } | { text: string; url: string }): Promise<unknown> }
   KeepAwake?: { keepAwake(): Promise<void>; allowSleep(): Promise<void> }
 }
 
@@ -30,8 +30,8 @@ interface Capacitor {
 const capacitor = () => (globalThis as { Capacitor?: Capacitor }).Capacitor
 const plugins = () => (isApp() ? capacitor()?.Plugins : undefined)
 
-/** There is only ever one reminder: the next one takes its place. */
-const REMINDER_ID = 1
+/** One reminder for each time: asking twice doesn't ring twice. */
+const reminderId = (at: number) => Math.floor(at / 60_000)
 const REMIND_MS = 15 * 60_000
 
 /** True inside the Android app. Everything below does nothing and answers false in a browser. */
@@ -48,11 +48,11 @@ export async function remindBefore(startsAt: number): Promise<boolean> {
     if ((await notifications.requestPermissions()).display !== 'granted') return false
     // Asking for an exact alarm without the right to one would throw the person into system settings.
     const exact = (await notifications.checkExactNotificationSetting()).exact_alarm === 'granted'
-    await notifications.cancel({ notifications: [{ id: REMINDER_ID }] })
+    await notifications.cancel({ notifications: [{ id: reminderId(at) }] })
     await notifications.schedule({
       notifications: [
         {
-          id: REMINDER_ID,
+          id: reminderId(at),
           title: 'Evening Circle',
           body: 'The circle starts in 15 minutes.',
           schedule: { at: new Date(at), allowWhileIdle: true },
@@ -76,6 +76,23 @@ export async function shareText(name: string, text: string): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/** Offers a link to other apps, or copies it where there is no such menu. */
+export async function shareLink(text: string, url: string): Promise<'shared' | 'copied' | 'failed'> {
+  const native = plugins()?.Share
+  try {
+    if (native) await native.share({ text, url })
+    else if (navigator.share) await navigator.share({ text, url })
+    else {
+      await navigator.clipboard.writeText(url)
+      return 'copied'
+    }
+    return 'shared'
+  } catch (error) {
+    // The person closed the menu: they have seen it, and need nothing else.
+    return native || (error instanceof DOMException && error.name === 'AbortError') ? 'shared' : 'failed'
   }
 }
 

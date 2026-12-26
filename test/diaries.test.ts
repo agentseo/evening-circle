@@ -65,6 +65,7 @@ const circle = (id: string): CircleInfo => ({
   farewellAt: START + 17 * 60_000,
   booked: 2,
   solo: false,
+  open: true,
 })
 const entry = (id: string, change: Partial<Entry> = {}): Entry => ({
   id, practice: false, startedAt: START, before: null, after: null, counted: null,

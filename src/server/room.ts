@@ -128,7 +128,30 @@ export class Room {
   }
 
   get info(): CircleInfo {
-    return { ...this.#circle, booked: this.#members.size }
+    // One by one: who made the circle is nobody's business.
+    const { id, kind, startsAt, farewellAt, solo, open } = this.#circle
+    return { id, kind, startsAt, farewellAt, solo, open, booked: this.#members.size }
+  }
+
+  madeBy(accountId: string): boolean {
+    return this.#circle.madeBy === accountId
+  }
+
+  placeOf(accountId: string): 'going' | 'left' | null {
+    const place = this.#of(accountId)?.booking
+    return place ? (place.out ? 'left' : 'going') : null
+  }
+
+  /** Who invites to a private circle: the name its maker goes by there. */
+  get inviter(): string | null {
+    const { open, madeBy } = this.#circle
+    return (!open && madeBy !== null && this.#of(madeBy)?.booking.name) || null
+  }
+
+  /** A new key to the place this person already has. */
+  enter(accountId: string): string | null {
+    const place = this.#of(accountId)?.booking
+    return place ? this.#store.rekey(place.personId) : null
   }
 
   /** Null when there is no room left. Booking again from another device moves the same place there. */
@@ -153,7 +176,16 @@ export class Room {
     this.#members.delete(personId)
     member.connection?.close(CLOSE.unknownKey)
     this.#broadcastPeople()
+    this.callOff()
     return true
+  }
+
+  /** Nobody is coming to a circle somebody made, so its time is free again. */
+  callOff(): void {
+    if (this.#circle.made && this.#members.size === 0 && (this.phase === 'booking' || this.phase === 'gather')) {
+      this.end()
+      unlessItFails(() => this.#store.callOff(this.id))
+    }
   }
 
   /** Was this person asked to leave? Then they can't come back tonight, not even after a restart. */
@@ -167,14 +199,17 @@ export class Room {
     if (!member) return
     this.#store.markRemoved(member.booking.personId)
     this.#takeOut(member, CLOSE.removed)
+    this.callOff()
   }
 
   /** Takes back the place of someone who deleted their account, together with what they wrote. */
   forgetAccount(accountId: string): void {
+    if (this.madeBy(accountId)) this.#circle = { ...this.#circle, madeBy: null }
     const member = this.#of(accountId)
     if (!member) return
     this.#store.cancel(member.booking.personId)
     this.#takeOut(member, CLOSE.unknownKey)
+    this.callOff()
   }
 
   #takeOut(member: Member, code: number): void {
@@ -303,6 +338,12 @@ export class Room {
     this.#onClosed()
   }
 
+  /** Whoever made a private circle looks after it. In an open one everybody is a stranger to them. */
+  #hosting({ role, booking }: Member): Role {
+    const { open, madeBy } = this.#circle
+    return role === 'member' && !open && madeBy !== null && madeBy === booking.accountId ? 'host' : role
+  }
+
   #of(accountId: string): Member | undefined {
     return [...this.#members.values()].find((m) => m.booking.accountId === accountId)
   }
@@ -315,13 +356,15 @@ export class Room {
         ? [{ accountId: booking.accountId, spoke, hears, heard: answers }]
         : [],
     )
+    // Nobody grows their lamp in a circle made for themselves alone.
+    if (this.#circle.made && whole.length < 2) return
     this.#people?.finished(this.id, whole)
   }
 
   /** Hosts look after everyone except each other. The owner looks after the hosts too. */
   #mayLead(member: Member, personId: string): Member | null {
     const other = this.#members.get(personId)
-    if (!other || other === member || !present(member) || member.role === 'member') return null
+    if (!other || other === member || !present(member) || this.#hosting(member) === 'member') return null
     return member.role === 'owner' || other.role === 'member' ? other : null
   }
 
@@ -336,7 +379,8 @@ export class Room {
     if (!other || other.booking.accountId === null || by === null) return this.#refuse(member, 'not-now')
     const { accountId, name } = other.booking
     this.expel(accountId)
-    this.#people?.removed(accountId, { circleId: this.id, by, name })
+    // Only those the owner trusts leave a mark on an account. Whoever made a private circle just closes its door.
+    if (member.role !== 'member') this.#people?.removed(accountId, { circleId: this.id, by, name })
   }
 
   /** Someone who has already said good night can still be reported. The owner can't: they would read it themselves. */
@@ -523,8 +567,9 @@ export class Room {
     })
   }
 
-  #me({ booking, momentsLeft, role }: Member): Me {
-    return { id: booking.personId, onTime: booking.onTime, momentsLeft, role }
+  #me(member: Member): Me {
+    const { booking, momentsLeft } = member
+    return { id: booking.personId, onTime: booking.onTime, momentsLeft, role: this.#hosting(member) }
   }
 
   /** Names are for those in the circle. Whoever is still at the door sees only the lamps. */

@@ -16,6 +16,7 @@
     "test": "node --test 'test/*.test.ts'",
     "test:e2e": "vite build && node test/e2e/circle.ts",
     "test:host": "vite build && node test/e2e/host.ts",
+    "test:own": "vite build && node test/e2e/own.ts",
     "test:voice": "vite build && node test/e2e/voice.ts"
   },
   "dependencies": {

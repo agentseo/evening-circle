@@ -355,3 +355,60 @@ test('the calendar event reminds 15 minutes ahead', () => {
   assert.match(event, /DTEND:20261226T162000Z/)
   assert.match(event, /TRIGGER:-PT15M/)
 })
+
+/** An evening somebody made, with people in it and an ear for what is told about them. */
+function ownCircle(open: boolean, names: string[]) {
+  const clock = { now: start - 4 * MIN }
+  const store = new Store(':memory:')
+  const finished: string[][] = []
+  const removed: string[] = []
+  const people = {
+    role: (id: string) => (id === 'Olga' ? ('host' as const) : ('member' as const)),
+    level: () => 0 as const,
+    isBlocked: () => false,
+    finished: (_: string, who: { accountId: string }[]) => void finished.push(who.map((p) => p.accountId)),
+    removed: (id: string) => void removed.push(id),
+    reported: () => undefined,
+  }
+  const circle = store.createCircle('evening', start, clock.now, { open, madeBy: 'Ana' })
+  const room = new Room(circle, store, () => undefined, () => clock.now, null, people)
+  cleanups.push(() => room.dispose())
+  const tabs = names.map((name) => {
+    const tab = new Tab()
+    const id = store.findBooking(room.book(name, name) ?? '')?.personId ?? ''
+    room.join(id, tab)
+    room.handle(id, { type: 'light' })
+    return { id, tab }
+  })
+  return { clock, room, tabs, finished, removed }
+}
+
+test('whoever makes a private circle looks after it, but not after the hosts', () => {
+  const { room, tabs, removed } = ownCircle(false, ['Ana', 'Niran', 'Olga'])
+  const [ana, niran, olga] = tabs
+  assert.equal(ana?.tab.last('state')?.me.role, 'host')
+  room.handle(ana!.id, { type: 'remove', personId: olga!.id })
+  room.handle(ana!.id, { type: 'remove', personId: niran!.id })
+  assert.ok(room.isRemoved('Niran') && !room.isRemoved('Olga'))
+  assert.deepEqual(removed, [], 'only a host of the whole place leaves a mark on an account')
+  // And a host can still stop the maker.
+  room.handle(olga!.id, { type: 'remove', personId: ana!.id })
+  assert.deepEqual(removed, ['Ana'])
+})
+
+test('whoever makes an open circle has no power over strangers', () => {
+  const { room, tabs, removed } = ownCircle(true, ['Ana', 'Niran'])
+  assert.equal(tabs[0]?.tab.last('state')?.me.role, 'member')
+  room.handle(tabs[0]!.id, { type: 'remove', personId: tabs[1]!.id })
+  assert.deepEqual(removed, [])
+})
+
+test('a circle made for oneself alone counts for nothing', () => {
+  for (const names of [['Ana'], ['Ana', 'Niran']]) {
+    const { clock, room, tabs, finished } = ownCircle(false, names)
+    clock.now = start + 18 * MIN
+    for (const { id } of tabs) room.handle(id, { type: 'ping', t: 0 })
+    room.end()
+    assert.deepEqual(finished, names.length > 1 ? [names] : [])
+  }
+})

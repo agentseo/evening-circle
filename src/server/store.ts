@@ -5,6 +5,12 @@ import { type CircleKind, type Timing, planFarewell } from '../shared/phase.ts'
 export interface CircleRow extends Timing {
   id: string
   solo: boolean
+  /** Private circles are only for those who have the link. */
+  open: boolean
+  /** Made by somebody here, not the official evening or a practice. */
+  made: boolean
+  /** Their account, until the names are forgotten. */
+  madeBy: string | null
 }
 
 export interface BookingRow {
@@ -79,6 +85,9 @@ export class Store {
       // Nobody could remove or report the people behind these, so they have to sign in and book again.
       this.#db.exec('DELETE FROM bookings WHERE circle_id IN (SELECT id FROM circles WHERE closed = 0)')
     }
+    this.#addColumn('circles', 'open', 'INTEGER NOT NULL DEFAULT 1')
+    this.#addColumn('circles', 'made', 'INTEGER NOT NULL DEFAULT 0')
+    this.#addColumn('circles', 'made_by', 'TEXT')
     this.#addColumn('bookings', 'removed', 'INTEGER NOT NULL DEFAULT 0')
     this.#db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS one_place_each
@@ -93,13 +102,20 @@ export class Store {
     return true
   }
 
-  createCircle(kind: CircleKind, startsAt: number | null, now: number, solo = false): CircleRow {
+  createCircle(
+    kind: CircleKind,
+    startsAt: number | null,
+    now: number,
+    { solo = false, open = !solo, madeBy = null }: Partial<Pick<CircleRow, 'solo' | 'open' | 'madeBy'>> = {},
+  ): CircleRow {
     const id = randomId(6)
     const farewellAt = startsAt === null ? null : planFarewell(kind, startsAt)
     this.#db
-      .prepare('INSERT INTO circles (id, kind, starts_at, farewell_at, created_at, solo) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, kind, startsAt, farewellAt, now, solo ? 1 : 0)
-    return { id, kind, startsAt, farewellAt, solo }
+      .prepare(`
+        INSERT INTO circles (id, kind, starts_at, farewell_at, created_at, solo, open, made, made_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, kind, startsAt, farewellAt, now, solo ? 1 : 0, open ? 1 : 0, madeBy === null ? 0 : 1, madeBy)
+    return { id, kind, startsAt, farewellAt, solo, open, made: madeBy !== null, madeBy }
   }
 
   circle(id: string): CircleRow | null {
@@ -114,8 +130,9 @@ export class Store {
       .map(toCircle)
   }
 
+  /** An open one. A private circle never stands in for the official evening. */
   eveningAt(startsAt: number): CircleRow | null {
-    const row = this.#db.prepare("SELECT * FROM circles WHERE kind = 'evening' AND starts_at = ?").get(startsAt)
+    const row = this.#db.prepare("SELECT * FROM circles WHERE kind = 'evening' AND open = 1 AND starts_at = ?").get(startsAt)
     return row ? toCircle(row) : null
   }
 
@@ -198,8 +215,25 @@ export class Store {
     }
   }
 
+  /** The official evening takes over an open circle already made for its time: it is held whoever cancels. */
+  makeOfficial(id: string): void {
+    this.#db.prepare('UPDATE circles SET made = 0, made_by = NULL WHERE id = ?').run(id)
+  }
+
+  /** As if it had never been made, so that its time can be taken again. */
+  callOff(circleId: string): void {
+    for (const table of ['totals', 'bookings']) this.#db.prepare(`DELETE FROM ${table} WHERE circle_id = ?`).run(circleId)
+    this.#db.prepare('DELETE FROM circles WHERE id = ?').run(circleId)
+  }
+
+  /** The names of those who came, and of whoever made the circle. */
   forget(circleId: string): void {
     this.#db.prepare('DELETE FROM bookings WHERE circle_id = ?').run(circleId)
+    this.#db.prepare('UPDATE circles SET made_by = NULL WHERE id = ?').run(circleId)
+  }
+
+  forgetMaker(accountId: string): void {
+    this.#db.prepare('UPDATE circles SET made_by = NULL WHERE made_by = ?').run(accountId)
   }
 
   /** Practice circles that nobody ever started. */
@@ -212,7 +246,9 @@ export class Store {
 
   closedWithNames(): CircleRow[] {
     return this.#db
-      .prepare('SELECT * FROM circles WHERE closed = 1 AND id IN (SELECT DISTINCT circle_id FROM bookings)')
+      .prepare(`
+        SELECT * FROM circles
+        WHERE closed = 1 AND (made_by IS NOT NULL OR id IN (SELECT DISTINCT circle_id FROM bookings))`)
       .all()
       .map(toCircle)
   }
@@ -231,6 +267,9 @@ function toCircle(row: Row): CircleRow {
     startsAt: row.starts_at === null ? null : Number(row.starts_at),
     farewellAt: row.farewell_at === null ? null : Number(row.farewell_at),
     solo: row.solo === 1,
+    open: row.open === 1,
+    made: row.made === 1,
+    madeBy: row.made_by === null ? null : String(row.made_by),
   }
 }
 

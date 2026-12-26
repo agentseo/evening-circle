@@ -71,3 +71,6 @@ export type ApiError =
   | 'mail'
   | 'unknown'
   | 'not-now'
+  | 'time'
+  | 'taken'
+  | 'enough'

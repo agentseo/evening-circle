@@ -19,6 +19,17 @@ export interface Timing {
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 
+/** When a circle of one's own may begin. */
+export const OWN = {
+  step: 5 * MINUTE,
+  soonest: 5 * MINUTE,
+  /** The rules and the name take a while to fill in, so the server is a little more patient. */
+  patience: 3 * MINUTE,
+  latest: 7 * 24 * 60 * MINUTE,
+  /** Open circles closer than this would only split the people between them. */
+  apart: 30 * MINUTE,
+} as const
+
 export const DURATIONS = {
   evening: { gather: 5 * MINUTE, silence: 2 * MINUTE, circle: 15 * MINUTE, limit: 30 * MINUTE, farewell: 3 * MINUTE },
   practice: { gather: 20 * SECOND, silence: 15 * SECOND, circle: 90 * SECOND, limit: 4 * MINUTE, farewell: 40 * SECOND },

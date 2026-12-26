@@ -183,7 +183,9 @@ try {
   await laptop.goto(url)
   await agree(laptop, 'Ana', OWNER)
   await ana.getByRole('button', { name: 'Continue here' }).click()
-  await ana.getByRole('button', { name: 'Join the circle' }).waitFor()
+  // Her place is still hers, so one tap brings her back in.
+  await ana.getByRole('button', { name: 'Come in' }).click()
+  await laptop.getByRole('button', { name: 'Continue here' }).waitFor()
 
   assert.deepEqual(problems, [])
   console.log('The host kept the circle safe.')

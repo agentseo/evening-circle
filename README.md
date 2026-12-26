@@ -14,6 +14,8 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 1. **Join.** Pick a name and agree to the rules: speak about yourself, don't interrupt, don't advise.
    Sign in with a six-digit code sent by email. Add the circle to your calendar and it reminds you
    15 minutes before. A short practice on your own needs no account.
+   You can also make a circle yourself: a private one, which only people with your link can find, or
+   one open to everyone. Open circles start at least half an hour apart, so people meet instead of scattering.
 2. **Light your lamp.** Hold it for two seconds: "Your day is done."
 3. **Silence.** Two minutes, breathing with the light.
 4. **The circle.** One microphone lies in the middle. Whoever wants it takes it, for ten seconds or for
@@ -43,6 +45,7 @@ no leaderboards, and speaking more earns nothing extra.
 | Your name in the circle | Server database | Up to about an hour after the circle. A report or a removal keeps the name with it |
 | Your email | Server database. Only you and the owner of the circle see it | Until you delete your account |
 | Circles, "I hear you", times you spoke | Server database: counts, not contents | Until you delete your account |
+| Which account made a circle | Server database, never shown | An hour after the circle |
 | Your diary | Your account, and the devices where you are signed in | Until you delete it. Without an account it stays on your device |
 | "Before" and "after" answers | Your diary | If you agree, the circle adds them to a count when it ends |
 | Blocks, removals and reports | Server database | After you delete your account, a block stays, and so do removals and reports unless they were dismissed. They are kept without your email |
@@ -94,6 +97,7 @@ keeping one shared microphone honest on unreliable phones:
 npx playwright install chromium
 npm test             # rules, room, microphone, accounts, diary
 npm run test:e2e     # three browsers go through a whole practice circle
+npm run test:own     # private circles by a link, open ones that never share a time
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:host    # a host removes the person who is speaking
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:voice   # two people pass the microphone
 ```

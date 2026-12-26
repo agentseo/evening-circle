@@ -4,11 +4,13 @@ import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.t
 import { type ClientMessage, LIMITS, type Moment, type Person, type SharedMarks } from '../shared/protocol.ts'
 import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
+import { Invite } from './Circles.tsx'
 import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
 import { Night } from './Night.tsx'
 import { isApp, keepAwake, remindBefore } from './native.ts'
+import { dayOf } from './time.ts'
 import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
 import { useVoice } from './useVoice.ts'
@@ -22,6 +24,8 @@ const CLOSING_MS = 2 * 60_000
 type Props = ReturnType<typeof useRoom> & {
   session: Session
   onCancel: () => void
+  /** To the other circles. My place here stays. */
+  onAll: () => void
   /** After good night: to this evening's page, or to the first screen. */
   onDiary: (entryId: string) => void
   onDone: () => void
@@ -31,7 +35,7 @@ type Props = ReturnType<typeof useRoom> & {
   onOwner?: () => void
 }
 
-export function RoomView({ room, online, notice, send, now, session, onCancel, onDiary, onDone, tabs, onOwner }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, onAll, onDiary, onDone, tabs, onOwner }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -159,7 +163,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
       <section className="panel" aria-live="polite">
         {phase === 'booking' && untilStart !== null && (
           <>
-            <h1>{words.booked.title(me.name)}</h1>
+            <h1>{words.booked.title(dayOf(startsAt ?? time, time), me.name)}</h1>
             <p>
               {untilStart < WRAP_UP_MS
                 ? words.booked.wrapUp(duration(untilStart))
@@ -175,9 +179,15 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 <p className="aside">{words.booked.calendarHint}</p>
               </>
             )}
-            <button type="button" className="quiet" onClick={onCancel}>
-              {words.booked.cancel}
-            </button>
+            <Invite circleId={room.circle.id} />
+            <div className="two">
+              <button type="button" className="quiet" onClick={onAll}>
+                {words.circles.all}
+              </button>
+              <button type="button" className="quiet" onClick={onCancel}>
+                {words.booked.cancel}
+              </button>
+            </div>
           </>
         )}
 
@@ -190,9 +200,17 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 {untilStart === null ? words.gather.waitingPractice : words.gather.waiting(duration(untilStart))}
               </p>
             )}
-            <button type="button" className="quiet" onClick={onCancel}>
-              {words.gather.notNow}
-            </button>
+            {kind === 'evening' && phase === 'gather' && <Invite circleId={room.circle.id} />}
+            <div className="two">
+              {!solo && (
+                <button type="button" className="quiet" onClick={onAll}>
+                  {words.circles.all}
+                </button>
+              )}
+              <button type="button" className="quiet" onClick={onCancel}>
+                {words.gather.notNow}
+              </button>
+            </div>
           </>
         )}
 

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
 import { AccountPage } from './AccountPage.tsx'
-import { cancelBooking } from './api.ts'
-import { boundaries } from '../shared/phase.ts'
+import { Agreement } from './Agreement.tsx'
+import { type BookingError, book, cancelBooking, enterAgain, makeCircle, practice } from './api.ts'
+import { CircleList, CirclePage, MakeCircle } from './Circles.tsx'
+import { boundaries, phaseAt } from '../shared/phase.ts'
 import { morningAfter, nightOf, pageOf, useDiary } from './diary.ts'
 import { dropDiary, leaveDiary, useDiaryAccount } from './diary-sync.ts'
 import { DiaryPage, EntryPage } from './DiaryPage.tsx'
@@ -14,6 +16,7 @@ import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
 import { useNav } from './nav.ts'
+import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
 import { words } from './words.ts'
 
@@ -26,11 +29,11 @@ export function App() {
   // A guest keeps only a practice for one. A session saved before there were accounts is dropped too.
   const theirs = saved !== null && saved.accountId !== null && !(account && saved.accountId === account.id)
   const session = account === undefined || theirs ? null : saved
-  /** The night after a circle, until its morning comes. */
-  const [night, setNight] = useState<{ until: number; practice: boolean; circleId: string } | null>(null)
-  /** Said good night and went on to the first screen while the others are still sitting. */
-  const [done, setDone] = useState<string | null>(null)
-  const { place, open, toTab, home, back } = useNav()
+  /** The night after a circle, until its morning comes, and whose night it is. */
+  const [lastNight, setNight] = useState<{ until: number; practice: boolean; circleId: string; of: string | null } | null>(null)
+  const me = account?.id ?? null
+  const night = lastNight?.of === me ? lastNight : null
+  const { place, open, toTab, home, back, hold } = useNav()
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
 
@@ -62,11 +65,11 @@ export function App() {
     const page = session ? pageOf(session.circleId) : undefined
     const practice = circle ? circle.kind === 'practice' : (page?.practice ?? false)
     const until = wasThere && closedAt ? closedAt + nightOf(practice) : page && morningAfter(page)
-    if (room.end === 'over' && session && until && Date.now() < until) setNight({ until, practice, circleId: session.circleId })
+    if (room.end === 'over' && session && until && Date.now() < until) setNight({ until, practice, circleId: session.circleId, of: me })
     enter(null)
     // The circle may have been counted.
     void loadAccount()
-  }, [room.end, wasThere, circle, session, enter])
+  }, [room.end, wasThere, circle, session, enter, me])
 
   useEffect(() => {
     if (night === null) return
@@ -99,16 +102,46 @@ export function App() {
       }),
     [enter, home],
   )
+  const over = circle ? phaseAt(circle, room.now()) === 'closed' : false
+  const inside = session !== null && wasThere && !left && !over && room.end === null
+  useEffect(() => hold(inside), [hold, inside])
+  const seen = useCircles(account === undefined ? undefined : (account?.id ?? null), inside)
+  const { circles, reload } = seen
+  // A place taken or given up changes the list at once.
+  useEffect(() => void reload(), [session, reload])
+
   if (removed || room.end === 'removed') return <Removed onBack={() => setRemoved(false)} />
   // While my lamp is lit, neither the menu nor the phone's "back" leads out of the room.
-  const inside = session !== null && wasThere && !left
   const tab = inside ? 'circle' : place.tab
   const owning = place.owner && account?.role === 'owner' && <OwnerPage onBack={back} />
   // The owner may still be reading a report when the circle closes.
   if (owning && !(session && tab === 'circle')) return owning
   if (account === undefined) return failed ? <Unreachable /> : <main className="screen" />
 
-  const tabs = <Tabs current={tab} onOpen={toTab} waiting={session && circle ? { circle, now: room.now } : null} />
+  const settle = (next: Session) => {
+    enter(next)
+    home()
+  }
+  /** Into a place this person already has. */
+  const comeIn = async (id: string) => {
+    if (session?.circleId === id) return home()
+    const result = await enterAgain(id)
+    if ('key' in result) return settle({ circleId: id, key: result.key, accountId: account?.id ?? null })
+    if (result.error === 'sign-in') return void loadAccount()
+    // The circle's own page tells what has become of it.
+    open({ tab: 'circle', circle: id })
+  }
+  const front = tab === 'circle' && Object.keys(place).length === 1
+  const mine = (circles ?? []).filter((c) => c.mine === 'going' && c.kind === 'evening' && c.id !== session?.circleId)
+  const tabs = (
+    <Tabs
+      current={tab}
+      onOpen={toTab}
+      waiting={front ? (session ? mine : []) : session && circle && !left ? [circle, ...mine] : mine}
+      now={session ? room.now : seen.now}
+      onEnter={comeIn}
+    />
+  )
   if (tab === 'diary') {
     const entry = entries.find((e) => e.id === place.entry)
     if (entry) return <EntryPage key={entry.id} entry={entry} onBack={back} tabs={tabs} />
@@ -128,10 +161,85 @@ export function App() {
     )
   }
   const onDiary = (id: string) => open({ tab: 'diary', entry: id })
+  if (!inside && !front) {
+    const { agree } = place
+    if (agree) {
+      if (!account && agree.to !== 'alone') return <SignIn canSignIn={canSignIn} onBack={back} />
+      const claim = async (name: string) => {
+        const result: { circleId?: string; key: string } | { error: BookingError } =
+          agree.to === 'alone'
+            ? await practice(name)
+            : agree.to === 'make'
+              ? await makeCircle(agree.startsAt, agree.open, name)
+              : await book(agree.circle, name)
+        if ('error' in result) {
+          // The session ran out: asking again who this is brings the sign-in screen back.
+          if (result.error === 'sign-in') await loadAccount()
+          if (result.error === 'taken') await reload()
+          return result.error
+        }
+        const circleId = agree.to === 'join' ? agree.circle : (result.circleId ?? '')
+        settle({ circleId, key: result.key, accountId: agree.to === 'alone' ? null : (account?.id ?? null) })
+        return null
+      }
+      return <Agreement solo={agree.to === 'alone'} signedIn={!!account} claim={claim} onBack={back} />
+    }
+    if (place.make) {
+      return (
+        <MakeCircle
+          circles={circles ?? []}
+          now={seen.now}
+          onNext={(startsAt, isOpen) => open({ tab, agree: { to: 'make', startsAt, open: isOpen } })}
+          onCircle={(id) => open({ tab, circle: id })}
+          onBack={back}
+          tabs={tabs}
+        />
+      )
+    }
+    if (place.circle) {
+      const id = place.circle
+      return (
+        <CirclePage
+          key={id}
+          id={id}
+          accountId={account?.id ?? null}
+          onJoin={() => open({ tab, agree: { to: 'join', circle: id } })}
+          onEnter={() => comeIn(id)}
+          onBack={back}
+          tabs={tabs}
+        />
+      )
+    }
+    if (place.list) {
+      return (
+        <CircleList
+          circles={circles}
+          now={seen.now}
+          onCircle={(id) => open({ tab, circle: id })}
+          onMake={() => open({ tab, make: true })}
+          onBack={back}
+          tabs={tabs}
+        />
+      )
+    }
+  }
   if (night) {
     return <Night practice={night.practice} entry={pageOf(night.circleId)} exits={{ onDiary, onHome: () => setNight(null), tabs }} />
   }
-  if (!session) return <Home onBooked={enter} onMorning={onDiary} done={done} tabs={tabs} />
+  if (!session) {
+    return (
+      <Home
+        {...seen}
+        onJoin={(id) => open({ tab, agree: { to: 'join', circle: id } })}
+        onEnter={comeIn}
+        onAlone={() => open({ tab, agree: { to: 'alone' } })}
+        onAll={() => open({ tab, list: true })}
+        onMake={() => open({ tab, make: true })}
+        onMorning={onDiary}
+        tabs={tabs}
+      />
+    )
+  }
   if (room.end === 'replaced') return <Replaced onContinue={room.reconnect} tabs={tabs} />
   return (
     <>
@@ -144,9 +252,10 @@ export function App() {
           onOwner={account?.role === 'owner' ? () => open({ tab: 'circle', owner: true }) : undefined}
           onDiary={onDiary}
           onDone={() => {
-            setDone(session.circleId)
             enter(null)
+            home()
           }}
+          onAll={() => open({ tab, list: true })}
           onCancel={async () => {
             if (await cancelBooking(session.key)) enter(null)
           }}

@@ -4,12 +4,12 @@
   background: var(--deep); border-top: 1px solid var(--line);
 }
 .screen > .tabs { position: relative; flex: none; padding-bottom: 0; }
-.tabs > div { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 34rem; margin: 0 auto; }
-.tabs > div button {
+.tabs .menu { display: grid; grid-template-columns: repeat(3, 1fr); max-width: 34rem; margin: 0 auto; }
+.tabs .menu button {
   display: grid; justify-items: center; align-content: center; gap: .1rem; min-height: 60px; padding: .3rem;
   border: 0; border-radius: 12px; background: none; color: var(--soft); font-size: .95rem; line-height: 1.2;
 }
-.tabs > div button[aria-current] { color: var(--flame); font-weight: 700; }
+.tabs .menu button[aria-current] { color: var(--flame); font-weight: 700; }
 .tabs :focus-visible { outline-offset: -3px; }
 .tabs svg, .top svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .doors {
@@ -41,3 +41,20 @@
 }
 .rows strong { font-weight: 500; }
 .rows span { color: var(--soft); font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.two { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem .8rem; }
+.link { user-select: all; color: var(--text); }
+
+/* Making a circle. */
+.choice { display: grid; gap: .7rem; margin: 0; padding: 0; border: 0; }
+.choice legend { padding: 0 0 .5rem; }
+.choice label { display: flex; gap: .9rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 16px; cursor: pointer; }
+.choice label:has(:checked) { border-color: var(--flame); background: var(--raised); }
+.choice input { flex: none; width: 24px; height: 24px; margin: .15rem 0 0; accent-color: var(--flame); }
+.choice strong { display: block; font-weight: 700; }
+.choice span { color: var(--soft); font-size: 1rem; }
+.choice strong { color: var(--text); font-size: 1.15rem; }
+.pair { display: grid; grid-template-columns: 3fr 2fr; gap: .9rem; }
+select { font: inherit; color: inherit; color-scheme: dark; }
+input[type='time'] { color-scheme: dark; }
+.taken { display: grid; justify-items: start; gap: .7rem; }

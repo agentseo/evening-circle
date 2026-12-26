@@ -14,16 +14,18 @@ const ICONS: Record<Tab, ReactNode> = {
 interface TabsProps {
   current: Tab
   onOpen: (tab: Tab) => void
-  /** The circle this person has a place in. */
-  waiting: { circle: CircleInfo; now: () => number } | null
+  /** The circles this person has a place in, except the one on the screen. */
+  waiting: CircleInfo[]
+  now: () => number
+  onEnter: (circleId: string) => void
 }
 
 /** The three places of the app. Out of sight while a lamp is lit: the evening needs no menu. */
-export function Tabs({ current, onOpen, waiting }: TabsProps) {
+export function Tabs({ current, onOpen, waiting, now, onEnter }: TabsProps) {
   return (
     <nav className="tabs" aria-label={words.tabs.label}>
-      {waiting && current !== 'circle' && <DoorsOpen {...waiting} onOpen={() => onOpen('circle')} />}
-      <div>
+      {waiting.length > 0 && <DoorsOpen circles={waiting} now={now} onEnter={onEnter} />}
+      <div className="menu">
         {(['circle', 'diary', 'you'] as const).map((tab) => (
           <button key={tab} type="button" aria-current={tab === current ? 'page' : undefined} onClick={() => onOpen(tab)}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -38,19 +40,20 @@ export function Tabs({ current, onOpen, waiting }: TabsProps) {
 }
 
 /** Whoever is reading their diary must not miss the beginning. */
-function DoorsOpen({ circle, now, onOpen }: { circle: CircleInfo; now: () => number; onOpen: () => void }) {
-  const [phase, setPhase] = useState(() => phaseAt(circle, now()))
+function DoorsOpen({ circles, now, onEnter }: { circles: CircleInfo[]; now: () => number; onEnter: (id: string) => void }) {
+  const [, tick] = useState(0)
   useEffect(() => {
-    const look = () => setPhase(phaseAt(circle, now()))
-    look()
-    const timer = setInterval(look, 1_000)
+    const timer = setInterval(() => tick((n) => n + 1), 1_000)
     return () => clearInterval(timer)
-  }, [circle, now])
-  if (phase === 'booking' || phase === 'closed') return null
+  }, [])
+  const open = circles.find((circle) => ['gather', 'silence', 'circle'].includes(phaseAt(circle, now())))
+  if (!open) return null
   return (
-    <button type="button" className="doors" role="status" onClick={onOpen}>
-      {words.tabs.open}
-    </button>
+    <div role="status">
+      <button type="button" className="doors" onClick={() => onEnter(open.id)}>
+        {words.tabs.open}
+      </button>
+    </div>
   )
 }
 

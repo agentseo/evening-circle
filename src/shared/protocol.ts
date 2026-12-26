@@ -6,6 +6,8 @@ export const LIMITS = {
   /** Lamps burning at once. Booking alone takes no seat, so no-shows can't fill the room. */
   lamps: 30,
   bookings: 200,
+  /** Circles one person has made that are still ahead. */
+  own: 3,
   name: 24,
   moment: 280,
   momentsPerPerson: 3,
@@ -27,6 +29,14 @@ export interface CircleInfo extends Timing {
   booked: number
   /** A practice for one, open without an account. */
   solo: boolean
+  /** Everyone sees it and can join. Otherwise only those who were given its link. */
+  open: boolean
+}
+
+/** A circle as one person sees it before coming in. */
+export interface Listed extends CircleInfo {
+  /** Whether this person has a place there, or has already said good night. */
+  mine: 'going' | 'left' | null
 }
 
 export interface Person {

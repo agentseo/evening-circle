@@ -31,6 +31,7 @@ const circle = (id: string, at = startsAt): CircleInfo => ({
   startsAt: at,
   farewellAt: at + 17 * 60_000,
   booked: 2, solo: false,
+  open: true,
 })
 const moment = (id: string, personId: string, text: string): Moment => ({ id, personId, text, at: startsAt })
 const onDisk = () => JSON.parse(disk.get('circle.diary') ?? '[]').flatMap((row: Row) => (row.entry ? [row.entry] : []))
