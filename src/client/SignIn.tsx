@@ -1,19 +1,30 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
-import { type SignInError, sendCode, signIn } from './account.ts'
+import { type SignInError, goToGoogle, sendCode, signIn, useAccount } from './account.ts'
+import { isApp } from './native.ts'
 import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
 const RESEND_S = 30
 
+interface SignInProps {
+  /** Google has just sent the person back without letting them in. */
+  failed?: boolean
+  /** Called before leaving for Google, to remember what the person came for. */
+  onLeave?: () => void
+  onBack?: () => void
+  tabs?: ReactNode
+}
+
 /** An address, then the code sent to it. Success is heard through the account itself. */
-export function SignIn({ canSignIn, onBack, tabs }: { canSignIn: boolean; onBack?: () => void; tabs?: ReactNode }) {
+export function SignIn({ failed = false, onLeave, onBack, tabs }: SignInProps) {
+  const { canSignIn, google } = useAccount()
   const [email, setEmail] = useState('')
   /** The address a code went to, or null while none has. */
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const [wait, setWait] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<SignInError | null>(null)
+  const [error, setError] = useState<SignInError | null>(failed ? 'google' : null)
 
   useEffect(() => {
     if (wait <= 0) return
@@ -56,7 +67,25 @@ export function SignIn({ canSignIn, onBack, tabs }: { canSignIn: boolean; onBack
       ) : sentTo === null ? (
         <>
           <p>{words.signIn.why}</p>
-          <p className="aside">{words.signIn.keep}</p>
+          {/* Google refuses to open inside other apps. */}
+          {google && !isApp() && (
+            <>
+              <button
+                type="button"
+                className="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true)
+                  onLeave?.()
+                  setError(await goToGoogle())
+                  setBusy(false)
+                }}
+              >
+                {words.signIn.google}
+              </button>
+              <p className="aside">{words.signIn.or}</p>
+            </>
+          )}
           <form onSubmit={ask}>
             <label className="text-field">
               {words.signIn.email}
@@ -73,6 +102,7 @@ export function SignIn({ canSignIn, onBack, tabs }: { canSignIn: boolean; onBack
               {words.signIn.send}
             </button>
           </form>
+          <p className="aside">{words.signIn.keep}</p>
         </>
       ) : (
         <>

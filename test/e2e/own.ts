@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { type Page, chromium } from 'playwright'
 import { createApp } from '../../src/server/app.ts'
 import { Store } from '../../src/server/store.ts'
-import { addressOf, openAccounts, signIn } from './people.ts'
+import { agreeAs, openAccounts } from './people.ts'
 
 const SHOTS = 'test-artifacts'
 mkdirSync(SHOTS, { recursive: true })
@@ -29,16 +29,6 @@ async function phone(address = url): Promise<Page> {
 const press = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' }).click()
 const says = (page: Page, text: string | RegExp) => page.getByText(text).first().waitFor({ timeout: 12_000 })
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` })
-async function agree(page: Page, name: string): Promise<void> {
-  const email = page.getByLabel('Your email address')
-  const field = page.getByLabel('Your name')
-  await email.or(field).first().waitFor()
-  if (await email.isVisible()) await signIn(page, addressOf(name))
-  await field.fill(name)
-  await page.getByLabel('I am 18 or older').check()
-  await press(page, 'I agree, count me in')
-}
-
 try {
   // Ana makes a private circle for tomorrow and gets a link to send.
   const ana = await phone()
@@ -48,7 +38,7 @@ try {
   await ana.locator('input[type=time]').fill('21:00')
   await shot(ana, 'o1-new')
   await press(ana, 'Next')
-  await agree(ana, 'Ana')
+  await agreeAs(ana, 'Ana')
   await says(ana, 'See you tomorrow, Ana')
   await ana.evaluate(() => Object.defineProperty(navigator, 'share', { value: undefined }))
   await press(ana, 'Invite people')
@@ -83,7 +73,7 @@ try {
   assert.ok(!guest.url().includes('#'), 'the invitation leaves the address')
   await shot(guest, 'o3-invited')
   await press(guest, 'Join the circle')
-  await agree(guest, 'Mika')
+  await agreeAs(guest, 'Mika')
   await says(guest, 'See you tomorrow, Mika')
   // The phone's "back" leaves the room's screen, not the app.
   await guest.reload()
@@ -95,7 +85,7 @@ try {
   await niran.getByRole('combobox').selectOption({ label: 'Tomorrow' })
   await niran.locator('input[type=time]').fill('21:00')
   await press(niran, 'Next')
-  await agree(niran, 'Niran')
+  await agreeAs(niran, 'Niran')
   await says(niran, 'See you tomorrow, Niran')
 
   await press(ana, 'All circles')
@@ -112,7 +102,7 @@ try {
   await shot(ana, 'o5-taken')
   await press(ana, 'See that circle')
   await press(ana, 'Join the circle')
-  await agree(ana, 'Ana')
+  await agreeAs(ana, 'Ana')
   await says(ana, 'See you tomorrow, Ana')
 
   // The first place is still there: one tap goes back to it, with no form.

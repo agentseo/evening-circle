@@ -12,7 +12,7 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 ## An evening
 
 1. **Join.** Pick a name and agree to the rules: speak about yourself, don't interrupt, don't advise.
-   Sign in with a six-digit code sent by email. We remind you an hour and
+   Sign in with a six-digit code sent by email, or with Google in a browser. We remind you an hour and
    five minutes before: by email, and in the Android app by a notification. A short practice on your own needs no account.
    You can also make a circle yourself: a private one, which only people with your link can find, or
    one open to everyone. Open circles start at least half an hour apart, so people meet instead of scattering.
@@ -43,7 +43,7 @@ no leaderboards, and speaking more earns nothing extra.
 | Voice | Passes through LiveKit | We don't record it |
 | Written moments | Server memory | Until the circle ends. Your own stay in your diary |
 | Your name in the circle | Server database | Up to about an hour after the circle. A report or a removal keeps the name with it |
-| Your email | Server database. Only you and the owner of the circle see it | Until you delete your account |
+| Your email and the name you last used | Server database. Only you and the owner of the circle see it | Until you delete your account |
 | Circles, "I hear you", times you spoke | Server database: counts, not contents | Until you delete your account |
 | Which account made a circle | Server database, never shown | An hour after the circle |
 | Your diary | Your account, and the devices where you are signed in | Until you delete it. Without an account it stays on your device |
@@ -71,6 +71,7 @@ environment variables:
 | `CIRCLE_AT` | When the evening circle starts, with a time zone: `2026-12-26T23:00:00+07:00` |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Turn on voice. All three, or none |
 | `MAIL_HOST`, `MAIL_USER`, `MAIL_PASSWORD`, `OWNER_EMAIL` | Turn on sign-in: a mail server on port 465, the sender's address and password, and the address of the circle's owner. All four, or none |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: "Continue with Google". The redirect address to register there is `PUBLIC_URL` + `/api/auth/callback/google` |
 | `PUBLIC_URL` | The address people open, such as `https://circle.example.org` |
 | `HOST`, `PORT`, `DATA_DIR` | Default to `127.0.0.1`, `4300` and `data` |
 

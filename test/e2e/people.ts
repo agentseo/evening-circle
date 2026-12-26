@@ -30,12 +30,28 @@ export async function signIn(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
 }
 
+const agreeButton = (page: Page) => page.getByRole('button', { name: 'I agree, count me in' })
+
+/** Signs in if needed. The name and the age are asked for only the first time. */
+export async function agreeAs(page: Page, name: string, email = addressOf(name)): Promise<void> {
+  await toAgreement(page, email)
+  const field = page.getByLabel('Your name')
+  if (await field.isVisible()) {
+    await field.fill(name)
+    await page.getByLabel('I am 18 or older').check()
+  } else await page.getByText(`You come in as ${name}.`).waitFor()
+  await agreeButton(page).click()
+}
+
+async function toAgreement(page: Page, email: string): Promise<void> {
+  const address = page.getByLabel('Your email address')
+  await address.or(agreeButton(page)).first().waitFor()
+  if (await address.isVisible()) await signIn(page, email)
+  await agreeButton(page).waitFor()
+}
+
 /** From the front page to the agreement, signing in on the way if this browser hasn't yet. */
 export async function join(page: Page, email: string): Promise<void> {
   await page.getByRole('button', { name: 'Join the circle' }).click()
-  const address = page.getByLabel('Your email address')
-  const name = page.getByLabel('Your name')
-  await address.or(name).first().waitFor()
-  if (await address.isVisible()) await signIn(page, email)
-  await name.waitFor()
+  await toAgreement(page, email)
 }

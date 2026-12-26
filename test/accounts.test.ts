@@ -150,7 +150,7 @@ test('a letter that could not be sent is said so, and the log keeps no address o
 
 test('without a mail service only a practice for one is open', async () => {
   const { base } = await serve({ accounts: { mail: null, ownerEmail: null } })
-  assert.deepEqual(await (await fetch(`${base}/api/me`)).json(), { account: null, canSignIn: false })
+  assert.deepEqual(await (await fetch(`${base}/api/me`)).json(), { account: null, canSignIn: false, google: false })
   assert.equal((await askForCode(base, 'ana@example.org')).status, 503)
   assert.equal((await post(`${base}/api/practice`, { name: 'Guest', ...AGREED })).status, 201)
 })

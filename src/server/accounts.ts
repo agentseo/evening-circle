@@ -29,6 +29,8 @@ export interface AccountsOptions {
   mail: Mail | null
   /** This person hosts, reads reports and blocks. Known by a confirmed address, so it can't be claimed. */
   ownerEmail: string | null
+  /** The keys of our app at Google, if there are any. */
+  google?: { clientId: string; clientSecret: string } | null
   /** The address people open. Without it the address of each request is used. */
   publicUrl?: string | null
   now?: () => number
@@ -91,6 +93,9 @@ export class Accounts implements People {
       CREATE INDEX IF NOT EXISTS events_of ON events (account_id, at);
       CREATE UNIQUE INDEX IF NOT EXISTS each_circle_once ON events (account_id, circle_id) WHERE kind = 'circle';
     `)
+    if (!this.#db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'name')) {
+      this.#db.exec('ALTER TABLE people ADD COLUMN name TEXT')
+    }
     this.#auth = createAuth(this.#db, options)
   }
 
@@ -124,6 +129,21 @@ export class Accounts implements People {
     return this.#ask('sign-in/email-otp', origin, { email: cleanEmail(email), otp: code.trim() })
   }
 
+  get google(): boolean {
+    return !!this.#o.google
+  }
+
+  /** Where to send the person, and the cookie that will know them when they come back. */
+  goToGoogle(origin: string): Promise<Response> {
+    return this.#ask('sign-in/social', origin, { provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
+  }
+
+  /** Google has sent the person back to us. */
+  fromGoogle(query: string, cookie: string, origin: string): Promise<Response> {
+    const base = this.#base(origin)
+    return this.#auth.handler(new Request(`${base}/api/auth/callback/google${query}`, { headers: { cookie } }))
+  }
+
   signOut(cookie: string, origin: string): Promise<Response> {
     return this.#ask('sign-out', origin, {}, cookie)
   }
@@ -136,6 +156,11 @@ export class Accounts implements People {
     const known = this.#db.prepare('SELECT 1 FROM people WHERE id = ? AND user_id = ?').get(id, session.user.id)
     if (!known) this.#db.prepare('INSERT OR REPLACE INTO people (id, user_id) VALUES (?, ?)').run(id, session.user.id)
     return this.#account(id)
+  }
+
+  /** The name they came in with, for the next time. */
+  called(id: string, name: string): void {
+    this.#db.prepare('UPDATE people SET name = ? WHERE id = ?').run(name, id)
   }
 
   role(id: string): Role {
@@ -246,7 +271,8 @@ export class Accounts implements People {
     const history = this.#events(id)
       .filter((e) => e.verdict !== 'dismissed')
       .flatMap(({ kind, at }) => (kind === 'reported' || kind === 'circle' ? [] : [{ kind, at }]))
-    return { id, diary, email, role, blocked, tally: this.#tally(id), history }
+    const name = this.#db.prepare('SELECT name FROM people WHERE id = ?').get(id)?.name
+    return { id, diary, email, name: name ? String(name) : null, role, blocked, tally: this.#tally(id), history }
   }
 
   overview(): OwnerView {
@@ -363,8 +389,12 @@ export class Accounts implements People {
     }
   }
 
+  #base(origin: string): string {
+    return this.#o.publicUrl ? new URL(this.#o.publicUrl).origin : origin
+  }
+
   #ask(route: string, origin: string, body: object, cookie?: string): Promise<Response> {
-    const base = this.#o.publicUrl ? new URL(this.#o.publicUrl).origin : origin
+    const base = this.#base(origin)
     const headers = new Headers({ 'content-type': 'application/json', origin: base })
     if (cookie) headers.set('cookie', cookie)
     return this.#auth.handler(new Request(`${base}/api/auth/${route}`, { method: 'POST', headers, body: JSON.stringify(body) }))
@@ -374,7 +404,10 @@ export class Accounts implements People {
 /** Whether the letter of the request being answered right now has failed. */
 const sending = new AsyncLocalStorage<{ failed: boolean }>()
 
-function createAuth(db: DatabaseSync, { secret, mail, publicUrl }: AccountsOptions) {
+/** We never act at Google on anybody's behalf. */
+const NO_TOKENS = { accessToken: null, refreshToken: null, idToken: null }
+
+function createAuth(db: DatabaseSync, { secret, mail, publicUrl, google }: AccountsOptions) {
   return betterAuth({
     database: db,
     secret,
@@ -384,6 +417,19 @@ function createAuth(db: DatabaseSync, { secret, mail, publicUrl }: AccountsOptio
     // The app counts requests itself: everyone at the venue shares one address.
     rateLimit: { enabled: false },
     telemetry: { enabled: false },
+    // Google tells us only the address. Everything else it would say is neither asked for nor kept.
+    ...(google && {
+      socialProviders: {
+        google: { ...google, disableDefaultScope: true, scope: ['openid', 'email'], includeGrantedScopes: false, prompt: 'select_account' as const },
+      },
+    }),
+    databaseHooks: {
+      user: { create: { before: async (user) => ({ data: { ...user, name: '', image: null } }) } },
+      account: {
+        create: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+        update: { before: async (account) => ({ data: { ...account, ...NO_TOKENS } }) },
+      },
+    },
     // Its messages can carry addresses and codes.
     logger: { disabled: true },
     advanced: { useSecureCookies: process.env.NODE_ENV === 'production' || publicUrl?.startsWith('https:') },

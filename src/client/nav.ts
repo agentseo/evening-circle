@@ -35,6 +35,25 @@ const ROOT: Step = { place: HOME, depth: 0, held: false }
 export const linkTo = (circleId: string) => `${location.origin}/#c=${circleId}`
 const invitation = () => /^#c=([\w-]+)$/.exec(location.hash)?.[1]
 
+const REMEMBERED = 'circle.going'
+/** Signing in elsewhere leaves this page. On the way back the same circle opens again. */
+export function rememberCircle(circleId: string): void {
+  try {
+    sessionStorage.setItem(REMEMBERED, circleId)
+  } catch {
+    // They will find it in the list or by the link.
+  }
+}
+function remembered(): string | undefined {
+  try {
+    const circleId = sessionStorage.getItem(REMEMBERED) ?? undefined
+    sessionStorage.removeItem(REMEMBERED)
+    return circleId
+  } catch {
+    return undefined
+  }
+}
+
 /** Places live in the browser's history, so the phone's own "back" works as it does in any app. */
 export function useNav() {
   const [place, setPlace] = useState(HOME)
@@ -79,7 +98,7 @@ export function useNav() {
       keep(ROOT, 'replace')
       push({ tab: 'circle', circle })
     }
-    const first = invitation()
+    const first = invitation() ?? remembered()
     if (first) invited(first)
     else keep(ROOT, 'replace')
 

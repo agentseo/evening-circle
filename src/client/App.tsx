@@ -16,13 +16,13 @@ import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
 import { forgetReminders } from './native.ts'
-import { useNav } from './nav.ts'
+import { rememberCircle, useNav } from './nav.ts'
 import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
 import { words } from './words.ts'
 
 export function App() {
-  const { account, canSignIn, failed } = useAccount()
+  const { account, failed } = useAccount()
   const { entries } = useDiary()
   useDiaryAccount(account === undefined ? undefined : (account?.diary ?? null))
   const [saved, setSaved] = useState<Session | null>(() => sessionSlot.read())
@@ -39,6 +39,11 @@ export function App() {
   const [tries, setTries] = useState(0)
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
+  /** Google has sent the person back without letting them in: the sign-in screen says so. */
+  const [refused] = useState(() => new URLSearchParams(location.search).has('error'))
+  useEffect(() => {
+    if (refused) toTab('you')
+  }, [refused, toTab])
 
   const enter = useCallback((next: Session | null) => {
     sessionSlot.write(next)
@@ -153,7 +158,7 @@ export function App() {
     return <DiaryPage claim={account?.diary ?? null} onOpen={(id) => open({ tab, entry: id })} tabs={tabs} />
   }
   if (tab === 'you') {
-    if (!account) return <SignIn canSignIn={canSignIn} tabs={tabs} />
+    if (!account) return <SignIn failed={refused} tabs={tabs} />
     return (
       <AccountPage
         key={account.id}
@@ -169,7 +174,7 @@ export function App() {
   if (!inside && !front) {
     const { agree } = place
     if (agree) {
-      if (!account && agree.to !== 'alone') return <SignIn canSignIn={canSignIn} onBack={back} />
+      if (!account && agree.to !== 'alone') return <SignIn onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
       const claim = async (name: string) => {
         const result: { circleId?: string; key: string } | { error: BookingError } =
           agree.to === 'alone'
@@ -183,11 +188,13 @@ export function App() {
           if (result.error === 'taken') await reload()
           return result.error
         }
+        // The name is remembered for the next time.
+        if (account && account.name !== name) void loadAccount()
         const circleId = agree.to === 'join' ? agree.circle : (result.circleId ?? '')
         settle({ circleId, key: result.key, accountId: agree.to === 'alone' ? null : (account?.id ?? null) })
         return null
       }
-      return <Agreement solo={agree.to === 'alone'} signedIn={!!account} claim={claim} onBack={back} />
+      return <Agreement solo={agree.to === 'alone'} signedIn={!!account} known={account?.name ?? null} claim={claim} onBack={back} />
     }
     if (place.make) {
       return (

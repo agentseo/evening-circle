@@ -58,7 +58,9 @@ export const words = {
   signIn: {
     title: 'Sign in',
     why: 'The shared circle is for people with an account. We email you a code, so there is no password, and a reminder before each circle you join.',
-    keep: 'With an account we keep your email address, your diary, how many circles you came to and how often you spoke or answered, and a note if a host removes you or someone reports what happened. Only the circle’s owner can see your address.',
+    keep: 'With an account we keep your email address, the name you last used, your diary, how many circles you came to and how often you spoke or answered, and a note if a host removes you or someone reports what happened. Only the circle’s owner can see your address.',
+    google: 'Continue with Google',
+    or: 'Or get a code by email:',
     email: 'Your email address',
     send: 'Email me a code',
     sent: (email: string) => `We sent a 6-digit code to ${email}. It works for 10 minutes.`,
@@ -73,6 +75,7 @@ export const words = {
       code: 'That code isn’t right, or it is too old.',
       spent: 'Too many tries with this code. Ask for a new one.',
       'slow-down': 'Too many tries. Wait a few minutes, then try again.',
+      google: 'Google didn’t let you in. Try again, or use a code from an email.',
       mail: 'We couldn’t send the email. Try again in a little while.',
       network: 'That didn’t go through. Check your connection and try again.',
     },
@@ -147,6 +150,8 @@ export const words = {
     diaryGuest: 'Your own written words stay in a diary on this device.',
     diaryAccount: 'Your own written words stay in your diary, on this device and in your account. Hosts and the owner can’t open it, but whoever runs the server has technical access to it.',
     name: 'Your name',
+    known: (name: string) => `You come in as ${name}.`,
+    change: 'Change the name',
     adult: 'I am 18 or older',
     agree: 'I agree, count me in',
     errors: {

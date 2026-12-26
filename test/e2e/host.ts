@@ -10,7 +10,7 @@ import { type Page, chromium } from 'playwright'
 import { createApp } from '../../src/server/app.ts'
 import { Store } from '../../src/server/store.ts'
 import { LiveKitVoice } from '../../src/server/voice.ts'
-import { OWNER, addressOf, join, openAccounts } from './people.ts'
+import { OWNER, addressOf, agreeAs, openAccounts } from './people.ts'
 
 const SHOTS = 'test-artifacts'
 const LIVEKIT = 'http://127.0.0.1:7880'
@@ -69,10 +69,8 @@ async function comeIn(name: string, email: string): Promise<Page> {
 }
 
 async function agree(page: Page, name: string, email: string) {
-  await join(page, email)
-  await page.getByLabel('Your name').fill(name)
-  await page.getByLabel('I am 18 or older').check()
-  await page.getByRole('button', { name: 'I agree, count me in' }).click()
+  await page.getByRole('button', { name: 'Join the circle' }).click()
+  await agreeAs(page, name, email)
 }
 
 async function light(page: Page) {

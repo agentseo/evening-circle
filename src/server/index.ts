@@ -17,6 +17,7 @@ const accounts = await Accounts.open({
   path: join(dataDir, 'accounts.db'),
   secret: sessionSecret(join(dataDir, 'session-secret')),
   ...mail(),
+  google: google(),
   publicUrl,
 })
 
@@ -55,6 +56,14 @@ function mail(): { mail: Mail | null; ownerEmail: string | null } {
   if (user || password || ownerEmail) throw new Error('Mail needs all of MAIL_HOST, MAIL_USER, MAIL_PASSWORD and OWNER_EMAIL')
   console.warn('No mail service is configured: nobody can sign in, and only a practice for one is open')
   return { mail: null, ownerEmail: null }
+}
+
+/** Optional: without it people sign in with a code from an email. */
+function google(): { clientId: string; clientSecret: string } | null {
+  const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = process.env
+  if (clientId && clientSecret) return { clientId, clientSecret }
+  if (clientId || clientSecret) throw new Error('Google needs both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET')
+  return null
 }
 
 function voice(): Voice | null {

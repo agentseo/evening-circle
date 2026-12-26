@@ -28,6 +28,8 @@ export interface MyAccount {
   /** Names their diary. A new one after an account is deleted, so an old device can't bring its entries back. */
   diary: string
   email: string
+  /** What they were called last time, so that nobody has to write it again. */
+  name: string | null
   role: Role
   blocked: boolean
   tally: Tally
@@ -54,6 +56,8 @@ export interface MeResponse {
   account: MyAccount | null
   /** False when the server has no mail service, so no code can be sent. */
   canSignIn: boolean
+  /** People may come in with their Google account. */
+  google: boolean
 }
 
 /** Whom the page believes to be signed in. Another tab may have changed the cookie since. */

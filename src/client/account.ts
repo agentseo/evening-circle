@@ -5,13 +5,14 @@ interface State {
   /** Undefined: not known yet, which is not the same as a guest (null). */
   account: MyAccount | null | undefined
   canSignIn: boolean
+  google: boolean
   /** The first question about the account got no answer. */
   failed: boolean
 }
 
-export type SignInError = 'email' | 'code' | 'spent' | 'slow-down' | 'mail' | 'network'
+export type SignInError = 'email' | 'code' | 'spent' | 'slow-down' | 'mail' | 'network' | 'google'
 
-let state: State = { account: undefined, canSignIn: false, failed: false }
+let state: State = { account: undefined, canSignIn: false, google: false, failed: false }
 const listeners = new Set<() => void>()
 /** An answer to an older question must not bring back an account that has since left. */
 let asked = 0
@@ -48,7 +49,7 @@ export async function loadAccount(): Promise<boolean> {
   const response = await call('/api/me')
   const me = response?.ok ? ((await response.json().catch(() => null)) as MeResponse | null) : null
   if (mine !== asked) return me !== null
-  if (me) publish({ account: me.account, canSignIn: me.canSignIn })
+  if (me) publish({ account: me.account, canSignIn: me.canSignIn, google: me.google })
   else if (state.account === undefined) publish({ failed: true })
   return me !== null
 }
@@ -82,6 +83,16 @@ export async function signIn(email: string, code: string): Promise<SignInError |
   if (response?.status === 403) return 'spent'
   if (response?.status === 429) return 'slow-down'
   return 'network'
+}
+
+/** Leaves for Google. It comes back to the first screen. */
+export async function goToGoogle(): Promise<SignInError | null> {
+  const response = await call('/api/auth/google', 'POST', {})
+  const { url } = ((await response?.json().catch(() => null)) ?? {}) as { url?: string }
+  if (response?.status === 429) return 'slow-down'
+  if (!response?.ok || !url) return response ? 'google' : 'network'
+  location.assign(url)
+  return null
 }
 
 function leftBehind(): void {

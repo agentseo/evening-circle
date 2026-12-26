@@ -129,6 +129,23 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       },
     )
 
+    if (accounts.google) {
+      app.post('/api/auth/google', async (request, reply) => {
+        if (!allowTry(request.ip)) return refuse(reply, 429, 'slow-down')
+        return pass(reply, await accounts.goToGoogle(originOf(request)))
+      })
+      app.get('/api/auth/callback/google', async (request, reply) => {
+        if (!allowTry(request.ip)) return reply.redirect('/?error=slow-down')
+        const query = new URL(request.url, 'http://any').search
+        const answer = await accounts.fromGoogle(query, request.headers.cookie ?? '', originOf(request))
+        const to = answer.headers.get('location')
+        // Only ever back to our first page, whatever the library says.
+        const failed = !to || new URL(to, 'http://any').searchParams.has('error')
+        for (const cookie of answer.headers.getSetCookie()) reply.header('set-cookie', cookie)
+        return reply.redirect(failed ? '/?error=google' : '/')
+      })
+    }
+
     app.post('/api/auth/sign-out', async (request, reply) => {
       const account = await whoseCookie(request.headers.cookie)
       if (account && !(await who(request))) return refuse(reply, 401, 'sign-in')
@@ -178,7 +195,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   // The one question that is not asked on anybody's behalf: it finds out whose cookie this is now.
   app.get('/api/me', async (request): Promise<MeResponse> => {
     const account = await whoseCookie(request.headers.cookie)
-    return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false }
+    return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false, google: accounts?.google ?? false }
   })
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
@@ -212,6 +229,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       if (!name) return refuse(reply, 400, 'name')
       if (account.blocked) return refuse(reply, 403, 'blocked')
       const made = circles.make(account.id, name, request.body.startsAt, request.body.open)
+      if (!('error' in made)) accounts?.called(account.id, name)
       return reply.code('error' in made ? MAKE_REFUSED[made.error] : 201).send(made)
     },
   )
@@ -240,6 +258,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       if (!room || room.info.solo || room.phase === 'closed' || room.phase === 'farewell') return refuse(reply, 410, 'over')
       if (room.isRemoved(account.id)) return refuse(reply, 403, 'removed')
       const key = room.book(name, account.id)
+      if (key) accounts?.called(account.id, name)
       return key ? reply.code(201).send({ key }) : refuse(reply, 409, 'full')
     },
   )
