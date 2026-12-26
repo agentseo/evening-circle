@@ -9,6 +9,10 @@ at=${3:?for example 2026-12-26T23:00:00+07:00, or practice}
 case $dir in *[!A-Za-z0-9/._-]*) echo "The directory may contain only letters, digits and / . _ -" >&2; exit 1 ;; esac
 [ "$at" = practice ] && at=
 
+# The two are easily swapped when they are pasted.
+case ${GOOGLE_CLIENT_ID:-} in ''|*.apps.googleusercontent.com) ;; *) echo "GOOGLE_CLIENT_ID does not look like a client id" >&2; exit 1 ;; esac
+case ${GOOGLE_CLIENT_SECRET:-} in *.apps.googleusercontent.com) echo "GOOGLE_CLIENT_SECRET holds a client id" >&2; exit 1 ;; esac
+
 # Put together first: a missing key must stop us before anything on the server changes.
 # In single quotes compose changes nothing else in a value.
 case ${MAIL_PASSWORD:?} in *\'* | *\\* | *'${'*) echo "The mail password may not contain ', \\ or \${" >&2; exit 1 ;; esac
