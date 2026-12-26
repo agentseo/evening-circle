@@ -45,7 +45,7 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
     const offline = circle === 'offline'
     return (
       <main className="screen">
-        <Field people={[WELCOME]} meId={WELCOME.id} mood="open" speakerId={null} hidden={NOBODY} flare={0} />
+        <Field people={[WELCOME]} meId={WELCOME.id} breathingFrom={null} now={Date.now} speakerId={null} hidden={NOBODY} flare={0} />
         <section className="panel">
           <h1>{offline ? words.home.offline : words.home.none}</h1>
           {offline ? (
@@ -78,7 +78,7 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
 
   return (
     <main className="screen">
-      <Field people={[WELCOME, ...coming]} meId={WELCOME.id} mood="open" speakerId={null} hidden={NOBODY} flare={0} />
+      <Field people={[WELCOME, ...coming]} meId={WELCOME.id} breathingFrom={null} now={Date.now} speakerId={null} hidden={NOBODY} flare={0} />
       <section className="panel">
         {last && <LastNight entry={last} />}
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>

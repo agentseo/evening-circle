@@ -97,8 +97,11 @@ try {
   await shot(niran, '4-lit')
 
   await says(ana.page, 'Breathe with the light.', 25_000)
-  await ana.page.waitForTimeout(3_000)
+  await ana.page.getByText('Breathe out', { exact: true }).waitFor({ timeout: 11_000 })
   await shot(ana, '5-silence')
+  await shot(niran, '5-silence')
+  await ana.page.getByText('Breathe in', { exact: true }).waitFor({ timeout: 11_000 })
+  await shot(ana, '5-silence-in')
   await says(ana.page, 'Good moments from today', 20_000)
 
   // Mika is late: a new visitor is offered the next circle, not this one.

@@ -1,9 +1,10 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { breathAt } from '../shared/breath.ts'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { LIMITS, type Moment, type SharedMarks } from '../shared/protocol.ts'
 import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
-import { Field, type Mood } from './Field.tsx'
+import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
 import type { Session } from './storage.ts'
@@ -89,7 +90,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
 
   const marks = boundaries(room.circle)
   const untilStart = marks ? marks.silenceAt - time : null
-  const mood: Mood = phase === 'silence' ? 'breathing' : phase === 'farewell' ? 'dark' : 'open'
+  const breathingFrom = lit && (phase === 'gather' || phase === 'silence') ? room.circle.startsAt : null
   const speaking = lit && phase === 'circle' && !talking ? moment : null
   const holder = phase === 'circle' && talking ? room.people.find((p) => p.id === mic.holderId) : undefined
   const { startsAt, farewellAt, kind } = room.circle
@@ -102,7 +103,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
       <Field
         people={room.people}
         meId={me.id}
-        mood={mood}
+        breathingFrom={breathingFrom}
+        now={now}
         speakerId={holder?.id ?? speaking?.personId ?? null}
         hidden={hidden}
         flare={heardAt}
@@ -175,7 +177,10 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
 
         {phase === 'silence' && lit && (
           <>
-            <h1>{words.silence.title}</h1>
+            {/* A screen reader would announce every breath into the silence. */}
+            <h1 aria-hidden="true">
+              {breathingFrom !== null && breathAt(breathingFrom, time).rising ? words.silence.in : words.silence.out}
+            </h1>
             <p>{words.silence.hint}</p>
           </>
         )}

@@ -57,7 +57,7 @@ export const words = {
     waiting: (time: string) => `Silence begins in ${time}.`,
     waitingPractice: 'Light your lamp to begin.',
   },
-  silence: { title: 'Silence', hint: 'Breathe with the light.' },
+  silence: { in: 'Breathe in', out: 'Breathe out', hint: 'Breathe with the light.' },
   circle: {
     title: 'Good moments from today',
     quiet: 'Share one when you feel like it. Or just be here.',
