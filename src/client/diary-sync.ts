@@ -43,7 +43,10 @@ function halt(): void {
 }
 
 export function openAccount(accountId: string | null | undefined): void {
+  // Another tab may have noted something older over this.
+  if (accountId && signedIn.read() !== accountId) signedIn.write(accountId)
   if (accountId === chosen) return
+  const before = chosen
   chosen = accountId
   halt()
   left = false
@@ -51,7 +54,8 @@ export function openAccount(accountId: string | null | undefined): void {
   setSkew(0)
   account = accountId ?? null
   if (account) lastAccount = account
-  if (accountId !== undefined) signedIn.write(accountId ?? '')
+  // Someone else may have signed in elsewhere already, and that note is not ours to erase.
+  if (accountId === null && before && signedIn.read() === before) signedIn.write('')
   openDiary(accountId)
   void syncDiary()
 }

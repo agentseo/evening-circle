@@ -72,7 +72,7 @@ test('a page from another site cannot open the room', async () => {
 test('a cancelled booking stops working', async () => {
   const { key } = (await (await book({ name: 'Bo', adult: true, agreed: true })).json()) as { key: string }
   const cancel = () =>
-    fetch(`http://${base}/api/bookings`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } })
+    fetch(`http://${base}/api/bookings`, { method: 'DELETE', headers: { cookie, authorization: `Bearer ${key}` } })
   assert.equal((await cancel()).status, 204)
   assert.equal((await cancel()).status, 404)
   assert.equal(await closeCode(connect(key)), CLOSE.unknownKey)

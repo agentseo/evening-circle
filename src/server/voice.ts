@@ -70,7 +70,8 @@ export class LiveKitVoice implements Voice {
   }
 
   async expel(room: string, voiceId: string): Promise<void> {
-    const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000))
+    // Passes from before this second are refused, and the last one may have been given in this very second.
+    const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000) + 1)
     await unlessMissing(this.#rooms.removeParticipant(room, voiceId, { revokeTokenTs }), undefined)
   }
 

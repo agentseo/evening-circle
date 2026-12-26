@@ -384,9 +384,11 @@ export class Room {
     if (phase === 'closed') return
     if ([...this.#members.values()].filter(present).length >= LIMITS.lamps) return this.#refuse(member, 'full')
     if (this.#circle.startsAt === null) this.#start()
+    const onTime = phase === 'gather' || phase === 'silence'
+    // Kept first: if that fails, the lamp is not lit yet and can be tried again.
+    this.#store.markLit(booking.personId, onTime)
     booking.lit = true
-    booking.onTime = phase === 'gather' || phase === 'silence'
-    this.#store.markLit(booking.personId, booking.onTime)
+    booking.onTime = onTime
     this.#sendState(member)
     this.#broadcastPeople()
   }
@@ -450,7 +452,8 @@ export class Room {
       change === 'taken' ? latestFarewell(kind, startsAt) : Math.max(planFarewell(kind, startsAt), this.#now())
     if (farewellAt === this.#circle.farewellAt) return
     this.#circle = { ...this.#circle, farewellAt }
-    this.#store.setTiming(this.id, startsAt, farewellAt)
+    // Whoever has the microphone must be shown even if this can't be kept.
+    unlessItFails(() => this.#store.setTiming(this.id, startsAt, farewellAt))
     this.#broadcast({ type: 'circle', circle: this.info })
     this.#schedule()
   }
@@ -482,8 +485,8 @@ export class Room {
     const phase = this.phase
     if (!booking.lit || booking.out || (phase !== 'circle' && phase !== 'farewell')) return
     this.#mic?.release(booking.personId)
-    booking.out = true
     this.#store.markOut(booking.personId)
+    booking.out = true
     this.#broadcastPeople()
   }
 

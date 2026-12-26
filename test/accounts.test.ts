@@ -460,7 +460,8 @@ test('a page left open by one person does nothing to the account of the next', a
   assert.equal((await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: { cookie: bo } })).status, 401)
   assert.equal((await post(`${s.base}/api/auth/sign-out`, {}, old)).status, 401)
   assert.equal((await post(`${s.base}/api/circles/${s.circleId}/bookings`, { name: 'Ana', ...AGREED }, old)).status, 401)
-  assert.equal((await s.me(bo))?.email, 'bo@example.org')
+  const now = (await (await fetch(`${s.base}/api/me`, { headers: old })).json()) as MeResponse
+  assert.equal(now.account?.email, 'bo@example.org', 'the page can find out who is signed in now')
 })
 
 test('the owner reads the reports, so nobody is led to report the owner', async () => {
@@ -478,8 +479,10 @@ test('the owner reads the reports, so nobody is led to report the owner', async 
 test('nobody slips out of a circle they have come into by cancelling', async () => {
   const s = await serve()
   const ana = await s.come('ana@example.org', 'Ana')
-  const cancel = await fetch(`${s.base}/api/bookings`, { method: 'DELETE', headers: { authorization: `Bearer ${ana.key}` } })
-  assert.equal(cancel.status, 409)
+  const cancel = async (cookie: string) =>
+    (await fetch(`${s.base}/api/bookings`, { method: 'DELETE', headers: { cookie, authorization: `Bearer ${ana.key}` } })).status
+  assert.equal(await cancel(''), 401, 'the key alone is not enough')
+  assert.equal(await cancel(ana.cookie), 409)
   assert.equal(s.store.bookings(s.circleId).length, 1)
 })
 
@@ -529,4 +532,20 @@ test('the plain-text twin of the site is another site', async () => {
     post(`${base}/api/auth/email-otp/send-verification-otp`, { email: 'ana@example.org', type: 'sign-in' }, { origin })
   assert.equal((await ask(base)).status, 403)
   assert.equal((await ask(base.replace('http:', 'https:'))).status, 200)
+})
+
+test('a lamp that could not be kept can be lit again', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const s = await serve()
+  const cookie = await signIn(s.base, 'ana@example.org')
+  const { key } = (await (await s.book(cookie)).json()) as { key: string }
+  const ana = await s.connect(key, s.circleId, cookie)
+  const markLit = t.mock.method(s.store, 'markLit', () => {
+    throw new Error('disk full')
+  })
+  ana.send({ type: 'light' })
+  await ana.until((m) => m.type === 'error' && m.code === 'failed')
+  markLit.mock.restore()
+  ana.send({ type: 'light' })
+  await ana.until((m) => m.type === 'state' && m.people.some((p) => p.id === ana.id && p.lit))
 })

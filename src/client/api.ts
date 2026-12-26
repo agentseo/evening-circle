@@ -1,5 +1,5 @@
 import type { CircleInfo } from '../shared/protocol.ts'
-import { asMe } from './account.ts'
+import { asMe, loadAccount } from './account.ts'
 import type { Session } from './storage.ts'
 
 export type BookingError = 'name' | 'full' | 'over' | 'busy' | 'network' | 'sign-in' | 'blocked' | 'removed' | 'crowded'
@@ -50,7 +50,9 @@ export async function voicePass({ circleId, key }: Session): Promise<{ url: stri
 
 export async function cancelBooking(key: string): Promise<boolean> {
   try {
-    const response = await fetch('/api/bookings', { method: 'DELETE', headers: { authorization: `Bearer ${key}` } })
+    const response = await fetch('/api/bookings', { method: 'DELETE', headers: { ...asMe(), authorization: `Bearer ${key}` } })
+    // Somebody else is signed in by now, and this place isn't theirs to cancel.
+    if (response.status === 401) void loadAccount()
     // 403: the place was taken away, so there is nothing left to cancel.
     return response.ok || [403, 404, 410].includes(response.status)
   } catch {

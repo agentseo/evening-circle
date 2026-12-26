@@ -360,7 +360,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
           mine={person.id === me.id}
           moments={room.moments.filter((m) => m.personId === person.id)}
           online={online}
-          canReport={!solo && lit && person.lit && !person.out}
+          canReport={!solo && lit && person.lit}
           onOwner={onOwner}
           // The owner may act on anyone; a host, only on those who don't host.
           canRemove={hosting && (room.me.role === 'owner' || !person.host)}

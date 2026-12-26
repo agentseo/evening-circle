@@ -52,9 +52,8 @@ export function App() {
     const closedAt = circle && boundaries(circle)?.closedAt
     // The phone may have slept through the end. Then the morning is already here.
     // Or it dropped the page, and only the diary remembers the evening.
-    // Signed out in another tab while the circle goes on: that is no night, and the device may change hands.
-    const cutShort = room.end === 'unknown' && !!closedAt && Date.now() < closedAt
-    const morning = cutShort ? null : wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
+    // A circle that has ended says 'over'. An unknown key means signed out or moved to another device: no night yet.
+    const morning = room.end === 'unknown' ? null : wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
     if (morning && Date.now() < morning) setMorningAt(morning)
     enter(null)
     // The circle may have been counted.

@@ -178,6 +178,13 @@ try {
   await mika.getByRole('button', { name: 'Join the circle' }).or(mika.getByText('Try it alone first')).first().waitFor({ timeout: 8_000 })
   await mika.screenshot({ path: `${SHOTS}/h7-signed-out.png` })
 
+  // The place moves to another device. The old one is told so, and is not sent to sleep.
+  const laptop = await (await browser.newContext({ viewport: { width: 360, height: 640 } })).newPage()
+  await laptop.goto(url)
+  await agree(laptop, 'Ana', OWNER)
+  await ana.getByRole('button', { name: 'Continue here' }).click()
+  await ana.getByRole('button', { name: 'Join the circle' }).waitFor()
+
   assert.deepEqual(problems, [])
   console.log('The host kept the circle safe.')
 } finally {

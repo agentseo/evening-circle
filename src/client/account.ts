@@ -26,7 +26,7 @@ export const asMe = (): Record<string, string> => (state.account ? { [ACCOUNT_HE
 
 /** Null when the server could not be reached. */
 async function call(path: string, method = 'GET', body?: unknown): Promise<Response | null> {
-  const headers = { ...asMe(), ...(body !== undefined && { 'content-type': 'application/json' }) }
+  const headers = { ...(path !== '/api/me' || method !== 'GET' ? asMe() : {}), ...(body !== undefined && { 'content-type': 'application/json' }) }
   try {
     return await fetch(path, {
       method,
@@ -108,7 +108,8 @@ export async function deleteAccount(gone: () => void): Promise<boolean> {
 
 if (typeof window !== 'undefined') {
   // Someone may have signed in or out in another tab of this browser.
-  const again = () => state.account !== undefined && void loadAccount()
+  // While the first question is still open, it is asked again: its answer may already be old.
+  const again = () => (state.account !== undefined || asked > 0) && void loadAccount()
   window.addEventListener('storage', (event) => event.key === 'circle.diaryOf' && again())
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && again())
 }

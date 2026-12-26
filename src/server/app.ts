@@ -169,8 +169,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     })
   }
 
+  // The one question that is not asked on anybody's behalf: it finds out whose cookie this is now.
   app.get('/api/me', async (request): Promise<MeResponse> => {
-    const account = await who(request)
+    const account = await whoseCookie(request.headers.cookie)
     return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false }
   })
 
@@ -221,6 +222,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     const booking = store.findBooking(bearer(request) ?? '')
     if (!booking) return reply.code(404).send({ error: 'unknown' })
     if (isOut(booking)) return refuse(reply, 403, 'removed')
+    if (booking.accountId !== null && booking.accountId !== (await who(request))?.id) return refuse(reply, 401, 'sign-in')
     const room = circles.get(booking.circleId)
     if (!room) return reply.code(410).send({ error: 'over' })
     return room.cancel(booking.personId) ? reply.code(204).send() : refuse(reply, 409, 'not-now')

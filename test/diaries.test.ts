@@ -423,3 +423,12 @@ test('when signing out fails, the diary stays and is still sent', async () => {
   assert.equal(await syncDiary(), 'done')
   assert.deepEqual(takings(stored(me)), ['Still here'])
 })
+
+test('a tab that wakes up late does not stop the next person’s diary', async () => {
+  const [ana, bo] = [someone(), someone()]
+  await signIn(ana)
+  // In another tab Ana has left and Bo has come in.
+  disk.set('circle.diaryOf', JSON.stringify(bo))
+  openAccount(null)
+  assert.equal(JSON.parse(disk.get('circle.diaryOf')!), bo)
+})
