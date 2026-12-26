@@ -45,6 +45,7 @@ export const words = {
     copied: 'The link is copied:',
     copyIt: 'Copy this link:',
     code: 'Show a QR code',
+    codeHide: 'Hide the QR code',
     codeAlt: 'QR code with the link to this circle',
     who: 'Who is it for?',
     privateMakeHint: 'Only people with your link. You are the host.',

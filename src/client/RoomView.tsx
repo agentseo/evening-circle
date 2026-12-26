@@ -65,8 +65,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   })
 
   useVisibleArea()
-  useWakeLock(lit && !out)
   const staying = lit && !out && !leaving && phase !== 'closed'
+  useWakeLock(staying)
   useEffect(() => {
     if (!staying) return
     void keepAwake(true)
@@ -107,8 +107,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
     if (online && phase === 'farewell' && lit && !out && !leaving && agreed !== undefined)
       send({ type: 'marks', marks: agreed })
   }, [online, phase, lit, out, leaving, agreed, send])
-  const parting = lit && (phase === 'farewell' || finishing)
-  useFaceDown(parting && !out, goodNight)
+  const parting = staying && (phase === 'farewell' || finishing)
+  useFaceDown(parting, goodNight)
 
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
   const freshNotice = notice && Date.now() - notice.at < NOTICE_MS ? notice : null
@@ -141,7 +141,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const company = room.people.filter((p) => p.lit && !p.out).length
   const early = (
     <button type="button" className="quiet" onClick={() => {
-      if (voice.mine) voice.putDown()
+      // Also when it is only being asked for: nobody is heard from the farewell.
+      if (mic) voice.putDown()
       setFinishing(true)
     }}>
       {words.circle.leave}
@@ -149,7 +150,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   )
 
   return (
-    <main className="screen" data-phase={phase}>
+    <main className="screen" data-phase={parting ? 'farewell' : phase}>
       <Field
         people={room.people}
         meId={me.id}
@@ -161,7 +162,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
         onPerson={setOpened}
       />
       {!online && <Reconnecting />}
-      {online && lit && (!soundOn || voice.blocked) && phase !== 'farewell' && (
+      {online && lit && (!soundOn || voice.blocked) && !parting && (
         <button
           type="button"
           className="quiet sound"
@@ -367,7 +368,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 {words.farewell.stay}
               </button>
             )}
-            {entry && entry.before !== null && entry.after !== null && (
+            {/* Before the circle there is no total to count them in. */}
+            {(phase === 'circle' || phase === 'farewell') && entry && entry.before !== null && entry.after !== null && (
               <label className="check aside">
                 <input
                   type="checkbox"

@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import { encode } from 'uqr'
 import { OWN, phaseAt } from '../shared/phase.ts'
 import type { Listed } from '../shared/protocol.ts'
@@ -141,13 +141,10 @@ export function Invite({ circleId }: { circleId: string }) {
       >
         {words.circles.invite}
       </button>
-      {code ? (
-        <Code url={url} />
-      ) : (
-        <button type="button" className="quiet" onClick={() => setCode(true)}>
-          {words.circles.code}
-        </button>
-      )}
+      <button type="button" className="quiet" aria-expanded={code} onClick={() => setCode(!code)}>
+        {code ? words.circles.codeHide : words.circles.code}
+      </button>
+      {code && <Code url={url} />}
       {copied !== null && (
         <p className="aside breakable" role="status">
           {copied ? words.circles.copied : words.circles.copyIt} <span className="link">{url}</span>
@@ -159,13 +156,15 @@ export function Invite({ circleId }: { circleId: string }) {
 
 /** For a phone held next to this one. Drawn here: the link goes nowhere else. */
 function Code({ url }: { url: string }) {
-  const { data, size } = encode(url, { border: 3 })
+  const { path, size } = useMemo(() => {
+    const { data, size } = encode(url, { border: 3 })
+    return { size, path: data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : []))).join('') }
+  }, [url])
   const show = useCallback((code: SVGSVGElement | null) => code?.scrollIntoView({ block: 'center' }), [])
-  const dark = data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : [])))
   return (
     <svg ref={show} className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={words.circles.codeAlt} shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#fff" />
-      <path d={dark.join('')} fill="#000" />
+      <path d={path} fill="#000" />
     </svg>
   )
 }

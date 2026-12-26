@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from 'react'
 import type { Listed } from '../shared/protocol.ts'
+import { loadAccount } from './account.ts'
 import { type BookingError, book } from './api.ts'
 import type { Entry } from './diary.ts'
 import { remindBefore } from './native.ts'
@@ -41,13 +42,13 @@ export function Night({ practice, skipped = false, entry, exits }: NightProps) {
   )
 }
 
-/** Tonight is over, so the next evening begins after a night's sleep. */
+/** After an evening, the next one begins after a night's sleep. */
 const REST_MS = 8 * 60 * 60_000
 
 interface NextProps {
   circles: Listed[] | null
-  /** The evening that has just ended, or was given up. */
-  after: string | null
+  /** What has just ended, or was given up. */
+  after: { practice: boolean; circleId: string; startsAt: number | null }
   now: number
   /** They have agreed to the rules under this name. */
   name: string
@@ -56,28 +57,45 @@ interface NextProps {
 
 /** One tap for a place in the next open evening: nobody has to remember it tomorrow. */
 export function NextEvening({ circles, after, now, name, reload }: NextProps) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<BookingError | null>(null)
-  const next = circles?.find((c) => c.open && c.kind === 'evening' && c.id !== after && c.mine !== 'left' && (c.startsAt ?? 0) > now + REST_MS)
+  // A practice is not the end of the day: tonight's circle may still be ahead.
+  const from = after.practice ? now : Math.max(now, after.startsAt ?? 0) + REST_MS
+  const next = circles?.find((c) => c.open && c.kind === 'evening' && c.id !== after.circleId && c.mine !== 'left' && (c.startsAt ?? 0) > from)
   if (!next || next.startsAt === null) return null
-  const { id, startsAt } = next
-  const time = words.time.at(dayOf(startsAt, now), timeOf(startsAt))
-  if (next.mine === 'going') return <p role="status">{words.night.kept(time)}</p>
+  const { id, startsAt, mine } = next
+  return <Keep key={id} id={id} startsAt={startsAt} mine={mine === 'going'} when={words.time.at(dayOf(startsAt, now), timeOf(startsAt))} name={name} reload={reload} />
+}
+
+interface KeepProps {
+  id: string
+  startsAt: number
+  mine: boolean
+  when: string
+  name: string
+  reload: () => Promise<void>
+}
+
+function Keep({ id, startsAt, mine, when, name, reload }: KeepProps) {
+  const [busy, setBusy] = useState(false)
+  const [kept, setKept] = useState(false)
+  const [error, setError] = useState<BookingError | null>(null)
+  if (mine || kept) return <p role="status">{words.night.kept(when)}</p>
   const keep = async () => {
     setBusy(true)
     const result = await book(id, name)
-    if ('error' in result) setError(result.error)
-    else {
-      setError(null)
-      void remindBefore(id, startsAt)
-      await reload()
-    }
     setBusy(false)
+    if ('error' in result) {
+      setError(result.error)
+      if (result.error === 'sign-in' || result.error === 'blocked') return void loadAccount()
+    } else {
+      setKept(true)
+      void remindBefore(id, startsAt)
+    }
+    void reload()
   }
   return (
     <>
       <button type="button" className="button" disabled={busy} onClick={keep}>
-        {words.night.keep(time)}
+        {words.night.keep(when)}
       </button>
       {error && (
         <p className="error" role="alert">

@@ -67,14 +67,16 @@ export async function voicePass({ circleId, key }: Session): Promise<{ url: stri
   return response.ok ? response.json() : null
 }
 
-export async function cancelBooking(key: string): Promise<boolean> {
+/** 'gone' when there was nothing left to cancel. */
+export async function cancelBooking(key: string): Promise<'cancelled' | 'gone' | 'failed'> {
   try {
     const response = await fetch('/api/bookings', { method: 'DELETE', headers: { ...asMe(), authorization: `Bearer ${key}` } })
     // Somebody else is signed in by now, and this place isn't theirs to cancel.
     if (response.status === 401) void loadAccount()
-    // 403: the place was taken away, so there is nothing left to cancel.
-    return response.ok || [403, 404, 410].includes(response.status)
+    if (response.ok) return 'cancelled'
+    // 403: the place was taken away.
+    return [403, 404, 410].includes(response.status) ? 'gone' : 'failed'
   } catch {
-    return false
+    return 'failed'
   }
 }

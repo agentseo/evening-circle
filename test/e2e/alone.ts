@@ -75,6 +75,10 @@ try {
   await fits(ana, 'Say good night')
   // A slip of the finger ends nothing.
   await press(ana, 'Say good night')
+  await press(ana, 'Calm')
+  const title = await ana.getByRole('heading', { name: 'Time for bed' }).boundingBox()
+  const panel = await ana.locator('.panel').boundingBox()
+  assert.ok(title && panel && title.y >= panel.y, 'the farewell starts at the top, also in the silence')
   await press(ana, 'Stay a little longer')
   await says(ana, 'Breathe with the light.')
   await says(ana, 'You are the only one here tonight, and that is enough.', 130_000)

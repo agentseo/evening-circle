@@ -158,6 +158,16 @@ try {
   await take(ana).waitFor()
   await ana.screenshot({ path: `${SHOTS}/v1-free-ana.png` })
 
+  // Niran asks for the microphone and at once goes to say good night: nobody may be heard from there.
+  await niran.getByRole('button', { name: 'Say good night' }).evaluate((goodNight: HTMLButtonElement) => {
+    for (const button of document.querySelectorAll('button')) if (button.textContent === 'Take the microphone') button.click()
+    goodNight.click()
+  })
+  await says(niran, 'Time for bed')
+  assert.equal(await hearsWithin(ana, 3_000), false, 'the farewell is silent')
+  await take(ana).waitFor()
+  await niran.getByRole('button', { name: 'Stay a little longer' }).click()
+
   await take(ana).click()
   await says(ana, 'Everyone can hear you.')
   await says(niran, 'Ana is speaking')

@@ -34,7 +34,7 @@ export function App() {
   const theirs = saved !== null && saved.accountId !== null && !(account && saved.accountId === account.id)
   const session = account === undefined || theirs ? null : saved
   /** The night after a circle, or after a place given up, until its morning comes, and whose night it is. */
-  const [lastNight, setNight] = useState<{ until: number; practice: boolean; skipped?: boolean; circleId: string; of: string | null } | null>(null)
+  const [lastNight, setNight] = useState<{ until: number; practice: boolean; skipped?: boolean; circleId: string; startsAt: number | null; of: string | null } | null>(null)
   const me = account?.id ?? null
   const night = lastNight?.of === me ? lastNight : null
   const { place, open, toTab, home, back, hold } = useNav()
@@ -86,7 +86,7 @@ export function App() {
     const page = session ? pageOf(session.circleId) : undefined
     const practice = circle ? circle.kind === 'practice' : (page?.practice ?? false)
     const until = wasThere && closedAt ? closedAt + nightOf(practice) : page && morningAfter(page)
-    if (room.end === 'over' && session && until && Date.now() < until) setNight({ until, practice, circleId: session.circleId, of: me })
+    if (room.end === 'over' && session && until && Date.now() < until) setNight({ until, practice, circleId: session.circleId, startsAt: circle?.startsAt ?? null, of: me })
     enter(null)
     // The circle may have been counted.
     void loadAccount()
@@ -249,8 +249,9 @@ export function App() {
       )
     }
   }
-  const next = account?.name ? (
-    <NextEvening circles={circles} after={session?.circleId ?? night?.circleId ?? null} now={seen.now()} name={account.name} reload={reload} />
+  const last = circle && session ? { practice: circle.kind === 'practice', circleId: circle.id, startsAt: circle.startsAt } : night
+  const next = last && account?.name && !account.blocked ? (
+    <NextEvening circles={circles} after={last} now={seen.now()} name={account.name} reload={reload} />
   ) : null
   if (night && !session) {
     const { practice, skipped, circleId } = night
@@ -289,9 +290,13 @@ export function App() {
           next={next}
           onAll={() => open({ tab, list: true })}
           onCancel={async () => {
-            if (!(await cancelBooking(session.key))) return
+            const result = await cancelBooking(session.key)
+            if (result === 'failed') return
             void forgetReminders(session.circleId)
-            if (circle?.kind === 'evening') setNight({ until: Date.now() + SKIPPED_MS, practice: false, skipped: true, circleId: session.circleId, of: me })
+            if (result === 'cancelled' && circle?.kind === 'evening') {
+              const { id, startsAt } = circle
+              setNight({ until: Date.now() + SKIPPED_MS, practice: false, skipped: true, circleId: id, startsAt, of: me })
+            }
             enter(null)
           }}
         />
