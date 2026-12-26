@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { cancelBooking } from './api.ts'
+import { nightOf } from './diary.ts'
+import { DiaryPage } from './DiaryPage.tsx'
 import { Home } from './Home.tsx'
 import { Night, Replaced, RoomView } from './RoomView.tsx'
 import { type Session, sessionSlot } from './storage.ts'
@@ -7,7 +9,9 @@ import { useRoom } from './useRoom.ts'
 
 export function App() {
   const [session, setSession] = useState<Session | null>(() => sessionSlot.read())
-  const [night, setNight] = useState(false)
+  /** When the morning comes, or null while it isn't night. */
+  const [morningAt, setMorningAt] = useState<number | null>(null)
+  const [reading, setReading] = useState(false)
   const room = useRoom(session)
 
   const enter = useCallback((next: Session | null) => {
@@ -15,21 +19,36 @@ export function App() {
     setSession(next)
   }, [])
 
+  const practice = room.room?.circle.kind === 'practice'
   const wasThere = room.room?.people.find((p) => p.id === room.room?.me.id)?.lit ?? false
   useEffect(() => {
     if (room.end !== 'unknown' && room.end !== 'over') return
     // Whoever was in the circle goes to sleep. Whoever missed it is shown the next one.
-    if (room.end === 'over' && wasThere) setNight(true)
+    if (room.end === 'over' && wasThere) setMorningAt(Date.now() + nightOf(practice))
     enter(null)
-  }, [room.end, wasThere, enter])
+  }, [room.end, wasThere, practice, enter])
 
-  if (night) return <Night />
-  if (!session) return <Home onBooked={enter} />
+  useEffect(() => {
+    if (morningAt === null) return
+    // A phone asleep on the table runs no timers: look at the clock again when it is picked up.
+    const look = () => Date.now() >= morningAt && setMorningAt(null)
+    const timer = setInterval(look, 1_000)
+    document.addEventListener('visibilitychange', look)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', look)
+    }
+  }, [morningAt])
+
+  if (morningAt !== null) return <Night />
+  if (reading) return <DiaryPage onBack={() => setReading(false)} />
+  if (!session) return <Home onBooked={enter} onRead={() => setReading(true)} />
   if (room.end === 'replaced') return <Replaced onContinue={room.reconnect} />
   return (
     <RoomView
       {...room}
       session={session}
+      onRead={() => setReading(true)}
       onCancel={async () => {
         if (await cancelBooking(session.key)) enter(null)
       }}

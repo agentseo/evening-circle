@@ -4,7 +4,7 @@ export interface Session {
 }
 
 /** Private windows can refuse storage. The circle still works, it just can't survive a reload. */
-function slot<T>(name: string) {
+export function slot<T>(name: string) {
   return {
     read(): T | null {
       try {
@@ -14,12 +14,14 @@ function slot<T>(name: string) {
         return null
       }
     },
-    write(value: T | null): void {
+    /** False when the browser refuses to keep it. */
+    write(value: T | null): boolean {
       try {
         if (value === null) localStorage.removeItem(name)
         else localStorage.setItem(name, JSON.stringify(value))
+        return true
       } catch {
-        // Nothing to do: see above.
+        return false
       }
     },
   }

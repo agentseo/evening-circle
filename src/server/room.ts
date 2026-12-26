@@ -30,6 +30,8 @@ interface Member {
   /** Timestamps of recent messages, for the rate limit. */
   recent: number[]
   lastSeen: number
+  /** Did they become calmer? Kept only until the circle ends, and only if they agreed. */
+  calmer: boolean | null
 }
 
 /** In the circle right now. What people say is shared only with them. */
@@ -154,6 +156,10 @@ export class Room {
         return this.#mic?.opened(personId)
       case 'releaseMic':
         return this.#mic?.release(personId)
+      case 'marks':
+        if (this.phase === 'farewell' && present(member))
+          member.calmer = message.marks && message.marks.after > message.marks.before
+        return
       case 'goodnight':
         return this.#goodNight(member)
     }
@@ -188,7 +194,8 @@ export class Room {
     this.dispose()
     // A leftover empty voice room closes by itself, so a failure here changes nothing.
     this.#voice?.close(this.id).catch(() => undefined)
-    this.#store.close(this.id)
+    const answers = [...this.#members.values()].filter((m) => m.calmer !== null)
+    this.#store.close(this.id, answers.length, answers.filter((m) => m.calmer).length)
     for (const member of this.#members.values()) {
       member.connection?.close(CLOSE.circleOver)
       member.connection = null
@@ -206,6 +213,7 @@ export class Room {
       heard: new Set(),
       recent: [],
       lastSeen: 0,
+      calmer: null,
     })
   }
 

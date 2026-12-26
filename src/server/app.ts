@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
-import { CLOSE, type ClientMessage, LIMITS, type ServerMessage, cleanName, hasLink } from '../shared/protocol.ts'
+import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, cleanName, hasLink } from '../shared/protocol.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import type { Store } from './store.ts'
 import type { Voice } from './voice.ts'
@@ -175,6 +175,8 @@ function sameOrigin(request: IncomingMessage): boolean {
   return URL.canParse(origin) && new URL(origin).host === host
 }
 
+const isMark = (value: unknown): value is Mark => MARKS.some((mark) => mark === value)
+
 function parse(raw: string): ClientMessage | null {
   let value: unknown
   try {
@@ -193,6 +195,11 @@ function parse(raw: string): ClientMessage | null {
         : null
     case 'heard':
       return typeof m.momentId === 'string' ? { type: 'heard', momentId: m.momentId } : null
+    case 'marks': {
+      if (m.marks === null) return { type: 'marks', marks: null }
+      const { before, after } = (m.marks ?? {}) as Record<string, unknown>
+      return isMark(before) && isMark(after) ? { type: 'marks', marks: { before, after } } : null
+    }
     case 'ping':
       return typeof m.t === 'number' ? { type: 'ping', t: m.t } : null
     case 'light':

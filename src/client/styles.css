@@ -131,13 +131,38 @@ textarea { resize: none; display: block; }
 .mic .primary { min-width: 15rem; }
 .still-there { color: var(--flame); }
 
+/* Five steps from tense to calm: each a little warmer. */
+.marks { width: 100%; max-width: 20rem; margin: 0; padding: 0; border: 0; }
+.marks legend { width: 100%; padding: 0 0 .2rem; text-align: center; }
+.marks div, .marks p { display: flex; justify-content: space-between; }
+.marks p { color: var(--soft); font-size: .95rem; }
+.marks button { position: relative; width: 48px; min-height: 44px; padding: 0; border: 0; background: none; }
+.marks button::before {
+  content: ''; position: absolute; inset: 8px 10px; border-radius: 50%; border: 2px solid var(--soft);
+  transition: background-color .2s, box-shadow .2s;
+}
+.marks button[aria-pressed='true']::before {
+  border-color: var(--flame); background: var(--flame); box-shadow: 0 0 18px var(--flame);
+}
+
+.last-night { width: 100%; display: grid; gap: .5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.last-night p { overflow-wrap: anywhere; }
+.entry { display: grid; gap: .8rem; justify-items: start; padding-bottom: 1.4rem; border-bottom: 1px solid var(--line); }
+.entry h3 { margin: 0; font-size: 1rem; font-weight: 400; color: var(--soft); }
+.entry p { overflow-wrap: anywhere; white-space: pre-line; }
+.entry .quiet { padding: 0; }
+.sure { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .7rem; }
+.sure p { width: 100%; }
+.danger { color: var(--alert); }
+
 /* The agreement is a page to read, not a scene. */
 .page { max-width: 34rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; display: grid; gap: 1.4rem; }
 .rules { list-style: none; display: grid; }
 .rules li { padding: .7rem 0; border-bottom: 1px solid var(--line); font-size: 1.2rem; line-height: 1.35; }
 .page form { display: grid; gap: 1.1rem; }
 .check { display: flex; align-items: center; gap: .75rem; min-height: 44px; }
-.check input { width: 24px; height: 24px; accent-color: var(--flame); }
+.check { text-align: left; }
+.check input { flex: none; width: 24px; height: 24px; accent-color: var(--flame); }
 
 .night { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
 .night p { font-size: 1.5rem; color: #6f7a77; animation: fade 20s 4s forwards; }

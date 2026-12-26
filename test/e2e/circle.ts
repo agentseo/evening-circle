@@ -3,7 +3,7 @@
  * dark screen. Takes about three minutes, because the phases are real. Screenshots: test-artifacts/.
  */
 import assert from 'node:assert/strict'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { type BrowserContextOptions, type Page, chromium, devices } from 'playwright'
 import { createApp } from '../../src/server/app.ts'
@@ -32,10 +32,12 @@ async function person(name: string, options: BrowserContextOptions) {
     }
   })
   const page = await context.newPage()
+  const sent: string[] = []
+  page.on('websocket', (socket) => socket.on('framesent', (frame) => sent.push(String(frame.payload))))
   page.on('pageerror', (error) => problems.push(`${name}: ${error.message}`))
   page.on('console', (message) => message.type() === 'error' && problems.push(`${name}: ${message.text()}`))
   await page.goto(url)
-  return { name, page, touch: options.hasTouch ?? false }
+  return { name, page, sent, touch: options.hasTouch ?? false }
 }
 type Someone = Awaited<ReturnType<typeof person>>
 
@@ -89,6 +91,8 @@ try {
   await says(ana.page, 'Your day is done.')
   await says(niran.page, /Silence begins in/)
   await light(niran)
+  await ana.page.getByRole('button', { name: 'Tense', exact: true }).click()
+  await niran.page.getByRole('button', { name: 'In between' }).click()
   await shot(ana, '4-lit')
   await shot(niran, '4-lit')
 
@@ -138,7 +142,17 @@ try {
   assert.equal(await ana.page.getByRole('button', { name: 'Niran' }).count(), 0)
 
   await says(ana.page, 'Time for bed', 95_000)
+  await ana.page.getByRole('button', { name: 'Calm', exact: true }).click()
+  await ana.page.getByLabel('What are you taking with you?').fill('Call her for no reason.')
   await shot(ana, '8-farewell')
+  await niran.page.getByRole('button', { name: 'Almost calm' }).click()
+  await niran.page.getByLabel('Count my two answers').check()
+  await niran.page.getByLabel('What are you taking with you?').fill('Half a thou')
+  await shot(niran, '8-farewell')
+  for (const { page } of [ana, niran]) {
+    const button = await page.getByRole('button', { name: 'Good night' }).boundingBox()
+    assert.ok(button && button.y + button.height <= (page.viewportSize()?.height ?? 0), 'the last button is on the screen')
+  }
   await niran.page.evaluate(() => {
     const tilt = () => window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { beta: 178, gamma: 2 }))
     tilt()
@@ -149,6 +163,35 @@ try {
   await ana.page.getByRole('button', { name: 'Good night' }).click()
   await ana.page.locator('.night').waitFor({ timeout: 5_000 })
   assert.equal(await ana.page.getByRole('button').count(), 0, 'nothing is left to press')
+  assert.ok(!ana.sent.some((m) => m.includes('"marks"')), 'answers stay here without consent')
+  assert.ok(niran.sent.some((m) => m.includes('"marks":{"before":3,"after":4}')))
+  for (const { sent } of [ana, niran]) assert.ok(!sent.some((m) => /Call her|Half a thou/.test(m)), 'the diary stays here')
+
+  // Mika never lit a lamp, answered nothing and has no diary. The practice morning comes to the others.
+  await niran.page.getByLabel('What stayed with me?').waitFor({ timeout: 60_000 })
+  await says(niran.page, 'Half a thou')
+  await shot(niran, '10-morning')
+  await niran.page.getByLabel('What stayed with me?').fill('Slept with the window open.')
+  await niran.page.reload()
+  await niran.page.getByRole('button', { name: 'Your diary' }).click()
+  assert.equal(await niran.page.getByLabel('What stayed with me?').inputValue(), 'Slept with the window open.')
+  await says(niran.page, 'In between → Almost calm')
+  assert.equal(await niran.page.getByText('I called my sister').count(), 0, 'only my own words are kept')
+
+  await ana.page.getByRole('button', { name: 'Your diary' }).click({ timeout: 20_000 })
+  await says(ana.page, 'I called my sister and we laughed about nothing.')
+  await ana.page.screenshot({ path: `${SHOTS}/11-diary-ana.png`, fullPage: true })
+  const [file] = await Promise.all([
+    ana.page.waitForEvent('download'),
+    ana.page.getByRole('button', { name: 'Download the diary' }).click(),
+  ])
+  const text = readFileSync(await file.path(), 'utf8')
+  for (const part of ['Tense → Calm', '> I called my sister', '> Call her for no reason.', 'My day ended at'])
+    assert.ok(text.includes(part), `the file has "${part}"`)
+  assert.ok(!/Niran|Mika/.test(text))
+  await ana.page.getByRole('button', { name: 'Delete the whole diary' }).click()
+  await ana.page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await says(ana.page, 'Nothing here yet.')
 
   for (const { name, page } of [ana, niran, mika]) {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)

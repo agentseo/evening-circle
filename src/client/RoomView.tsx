@@ -2,8 +2,10 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { LIMITS, type Moment } from '../shared/protocol.ts'
 import { askForMotion, isTouch, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
+import { type Entry, keepCircle, updateEntry, useDiary } from './diary.ts'
 import { Field, type Mood } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
+import { Marks } from './Marks.tsx'
 import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
 import { useVoice } from './useVoice.ts'
@@ -13,9 +15,9 @@ const WRAP_UP_MS = 15 * 60_000
 const NOTICE_MS = 4_000
 const CLOSING_MS = 2 * 60_000
 
-type Props = ReturnType<typeof useRoom> & { session: Session; onCancel: () => void }
+type Props = ReturnType<typeof useRoom> & { session: Session; onCancel: () => void; onRead: () => void }
 
-export function RoomView({ room, online, notice, send, now, session, onCancel }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, onRead }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -53,11 +55,20 @@ export function RoomView({ room, online, notice, send, now, session, onCancel }:
   useEffect(() => {
     if (online && wantsLight.current && !lit) send({ type: 'light' })
   }, [online, lit, send])
+  const circleId = room?.circle.id ?? null
+  const diary = useDiary()
+  const entry = diary.entries.find((e) => e.circleId === circleId)
+  useEffect(() => {
+    if (room && lit) keepCircle(room.circle, room.me.id, room.moments)
+  }, [room, lit])
+  const ended = entry?.endedAt ?? null
   const goodNight = useCallback(() => {
+    if (circleId && ended === null) updateEntry(circleId, { endedAt: now() })
     ring(130, 0.16)
     navigator.vibrate?.(60)
     send({ type: 'goodnight' })
-  }, [send])
+  }, [send, now, circleId, ended])
+  useCountedMarks(online && phase === 'farewell' && lit && !out, entry, send)
   useFaceDown(phase === 'farewell' && lit && !out, goodNight)
 
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
@@ -117,6 +128,11 @@ export function RoomView({ room, online, notice, send, now, session, onCancel }:
             <button type="button" className="quiet" onClick={onCancel}>
               {words.booked.cancel}
             </button>
+            {diary.entries.length > 0 && (
+              <button type="button" className="quiet" onClick={onRead}>
+                {words.diary.open}
+              </button>
+            )}
           </>
         )}
 
@@ -136,6 +152,14 @@ export function RoomView({ room, online, notice, send, now, session, onCancel }:
           <>
             <h1>{words.gather.lit}</h1>
             <p>{words.gather.waiting(duration(untilStart))}</p>
+            {entry && (
+              <Marks
+                label={words.marks.before}
+                value={entry.before}
+                onChange={(before) => updateEntry(entry.circleId, { before })}
+              />
+            )}
+            {!diary.kept && <p className="aside">{words.diary.notKept}</p>}
           </>
         )}
 
@@ -232,10 +256,38 @@ export function RoomView({ room, online, notice, send, now, session, onCancel }:
         {phase === 'farewell' && lit && (
           <>
             <h1>{words.farewell.title}</h1>
+            {entry && (
+              <>
+                <Marks
+                  label={words.marks.after}
+                  value={entry.after}
+                  onChange={(after) => updateEntry(entry.circleId, { after })}
+                />
+                <label className="text-field">
+                  {words.diary.takingQuestion}
+                  <input
+                    value={entry.taking}
+                    maxLength={LIMITS.taking}
+                    onChange={(event) => updateEntry(entry.circleId, { taking: event.target.value })}
+                  />
+                </label>
+              </>
+            )}
             <p>{isTouch() ? words.farewell.text : words.farewell.textDesktop}</p>
             <button type="button" className="primary" onClick={goodNight}>
               {words.farewell.button}
             </button>
+            {entry && entry.before !== null && entry.after !== null && (
+              <label className="check aside">
+                <input
+                  type="checkbox"
+                  checked={entry.counted}
+                  onChange={(event) => updateEntry(entry.circleId, { counted: event.target.checked })}
+                />
+                {words.marks.count}
+              </label>
+            )}
+            {!diary.kept && <p className="aside">{words.diary.notKept}</p>}
           </>
         )}
 
@@ -397,6 +449,20 @@ function useBells(phase: Phase | null, active: boolean): void {
     if (phase === 'circle') ring(262)
     if (phase === 'farewell') ring(165)
   }, [phase, active])
+}
+
+/** Sends the two answers only while the person agrees, and takes them back when they change their mind. */
+function useCountedMarks(active: boolean, entry: Entry | undefined, send: Props['send']): void {
+  const { before = null, after = null, counted = false } = entry ?? {}
+  const sent = useRef(false)
+  useEffect(() => {
+    if (!active) return
+    if (counted && before !== null && after !== null) {
+      sent.current = send({ type: 'marks', marks: { before, after } })
+    } else if (sent.current) {
+      sent.current = !send({ type: 'marks', marks: null })
+    }
+  }, [active, before, after, counted, send])
 }
 
 const RECENT_MS = 20_000

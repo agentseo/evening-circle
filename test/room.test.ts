@@ -239,7 +239,7 @@ test('after the end only numbers remain, and an hour later the names are gone', 
   open()
   await new Promise((resolve) => setTimeout(resolve, 5))
   assert.ok(isClosed())
-  assert.deepEqual(store.totals(circle.id), { booked: 2, arrived: 1, onTime: 1, out: 1 })
+  assert.deepEqual(store.totals(circle.id), { booked: 2, arrived: 1, onTime: 1, out: 1, answered: 0, calmer: 0 })
 
   const circles = new Circles(store, null, () => clock.now)
   cleanups.push(() => circles.dispose())
@@ -248,6 +248,25 @@ test('after the end only numbers remain, and an hour later the names are gone', 
   circles.sweep()
   assert.equal(store.bookings(circle.id).length, 0)
   assert.equal(store.findBooking(ana.key), null)
+})
+
+test('only counts remain of how people felt, and only of those who agreed to the end', async () => {
+  const { store, circle, room, at, enter } = setup()
+  const [ana, bo, cy, dee] = [enter('Ana'), enter('Bo'), enter('Cy'), enter('Dee')]
+  for (const p of [ana, bo, cy, dee]) room.handle(p.id, { type: 'light' })
+  at(10)
+  room.handle(dee.id, { type: 'marks', marks: { before: 1, after: 5 } })
+  at(18)
+  room.handle(ana.id, { type: 'marks', marks: { before: 2, after: 4 } })
+  room.handle(ana.id, { type: 'marks', marks: { before: 2, after: 5 } })
+  room.handle(bo.id, { type: 'marks', marks: { before: 4, after: 4 } })
+  room.handle(cy.id, { type: 'marks', marks: { before: 1, after: 5 } })
+  room.handle(cy.id, { type: 'marks', marks: null })
+  room.handle(ana.id, { type: 'goodnight' })
+  at(20)
+  room.end()
+  const totals = store.totals(circle.id)
+  assert.deepEqual([totals?.answered, totals?.calmer], [2, 1])
 })
 
 test('a practice circle starts with the first lamp', () => {

@@ -7,7 +7,14 @@ export const LIMITS = {
   name: 24,
   moment: 280,
   momentsPerPerson: 3,
+  /** One line for the diary, and the longer note next morning. They stay on the device. */
+  taking: 200,
+  note: 1_000,
 } as const
+
+/** From tense to calm. */
+export const MARKS = [1, 2, 3, 4, 5] as const
+export type Mark = (typeof MARKS)[number]
 
 export interface CircleInfo extends Timing {
   id: string
@@ -56,6 +63,8 @@ export type ClientMessage =
   /** My microphone is on and can be heard. */
   | { type: 'micOpen' }
   | { type: 'releaseMic' }
+  /** How I felt before and after. Sent only with my consent; null takes them back. */
+  | { type: 'marks'; marks: { before: Mark; after: Mark } | null }
   | { type: 'goodnight' }
   | { type: 'ping'; t: number }
 

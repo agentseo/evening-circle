@@ -21,6 +21,9 @@ export interface Totals {
   arrived: number
   onTime: number
   out: number
+  /** How many agreed to share how they felt, and how many of those became calmer. */
+  answered: number
+  calmer: number
 }
 
 const randomId = (bytes: number) => randomBytes(bytes).toString('base64url')
@@ -60,7 +63,9 @@ export class Store {
         booked INTEGER NOT NULL,
         arrived INTEGER NOT NULL,
         on_time INTEGER NOT NULL,
-        out INTEGER NOT NULL
+        out INTEGER NOT NULL,
+        answered INTEGER NOT NULL,
+        calmer INTEGER NOT NULL
       );
     `)
   }
@@ -129,13 +134,13 @@ export class Store {
     this.#db.prepare('UPDATE bookings SET out = 1 WHERE person_id = ?').run(personId)
   }
 
-  close(circleId: string): void {
+  close(circleId: string, answered = 0, calmer = 0): void {
     this.#db
       .prepare(`
-        INSERT OR IGNORE INTO totals (circle_id, booked, arrived, on_time, out)
-        SELECT ?, COUNT(*), COALESCE(SUM(lit), 0), COALESCE(SUM(on_time), 0), COALESCE(SUM(out), 0)
+        INSERT OR IGNORE INTO totals (circle_id, booked, arrived, on_time, out, answered, calmer)
+        SELECT ?, COUNT(*), COALESCE(SUM(lit), 0), COALESCE(SUM(on_time), 0), COALESCE(SUM(out), 0), ?, ?
         FROM bookings WHERE circle_id = ?`)
-      .run(circleId, circleId)
+      .run(circleId, answered, calmer, circleId)
     this.#db.prepare('UPDATE circles SET closed = 1 WHERE id = ?').run(circleId)
   }
 
@@ -147,6 +152,8 @@ export class Store {
       arrived: Number(row.arrived),
       onTime: Number(row.on_time),
       out: Number(row.out),
+      answered: Number(row.answered),
+      calmer: Number(row.calmer),
     }
   }
 

@@ -2,6 +2,8 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { phaseAt } from '../shared/phase.ts'
 import { type CircleInfo, LIMITS } from '../shared/protocol.ts'
 import { type BookingError, book, nextCircle } from './api.ts'
+import { type Entry, lastNight, useDiary } from './diary.ts'
+import { Morning } from './DiaryPage.tsx'
 import { Field } from './Field.tsx'
 import type { Session } from './storage.ts'
 import { words } from './words.ts'
@@ -10,7 +12,14 @@ const NOBODY = new Set<string>()
 /** One lamp is always lit here: the light left on for whoever comes. */
 const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true }
 
-export function Home({ onBooked }: { onBooked: (session: Session) => void }) {
+export function Home({ onBooked, onRead }: { onBooked: (session: Session) => void; onRead: () => void }) {
+  const { entries } = useDiary()
+  const last = lastNight(entries, Date.now())
+  const diary = entries.length > 0 && (
+    <button type="button" className="quiet" onClick={onRead}>
+      {words.diary.open}
+    </button>
+  )
   const [circle, setCircle] = useState<CircleInfo | null | 'loading' | 'offline'>('loading')
   const [skew, setSkew] = useState(0)
   const [agreeing, setAgreeing] = useState(false)
@@ -46,6 +55,8 @@ export function Home({ onBooked }: { onBooked: (session: Session) => void }) {
           ) : (
             <p>{words.home.noneHint}</p>
           )}
+          {last && <LastNight entry={last} />}
+          {diary}
         </section>
       </main>
     )
@@ -69,14 +80,30 @@ export function Home({ onBooked }: { onBooked: (session: Session) => void }) {
     <main className="screen">
       <Field people={[WELCOME, ...coming]} meId={WELCOME.id} mood="open" speakerId={null} hidden={NOBODY} flare={0} />
       <section className="panel">
+        {last && <LastNight entry={last} />}
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>
         <p>{practice ? words.home.practiceInvitation : words.home.invitation}</p>
         <p className="aside">{begun ? words.home.begun : words.home.coming(circle.booked)}</p>
         <button type="button" className="primary" onClick={() => setAgreeing(true)}>
           {words.home.join}
         </button>
+        {diary}
       </section>
     </main>
+  )
+}
+
+function LastNight({ entry }: { entry: Entry }) {
+  return (
+    <aside className="last-night">
+      <h2>{words.diary.lastNight}</h2>
+      {entry.taking.trim() && (
+        <p>
+          {words.diary.taking}: {entry.taking}
+        </p>
+      )}
+      <Morning entry={entry} />
+    </aside>
   )
 }
 
