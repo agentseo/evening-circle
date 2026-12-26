@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto'
 import { DURATIONS, type Phase, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
 import {
   CLOSE,
@@ -29,6 +28,9 @@ interface Member {
   /** Timestamps of recent messages, for the rate limit. */
   recent: number[]
 }
+
+/** In the circle right now. What people say is shared only with them. */
+const present = ({ booking }: Member) => booking.lit && !booking.out
 
 const RATE = { messages: 20, windowMs: 10_000 }
 
@@ -62,7 +64,7 @@ export class Room {
   }
 
   book(name: string): string | null {
-    if (this.#members.size >= LIMITS.people) return null
+    if (this.#members.size >= LIMITS.bookings) return null
     const { key } = this.#store.book(this.id, name, this.#now())
     const booking = this.#store.findBooking(key)
     if (!booking) throw new Error('A booking disappeared right after it was made')
@@ -86,14 +88,7 @@ export class Room {
     if (!member || this.phase === 'closed') return false
     member.connection?.close(CLOSE.replaced)
     member.connection = connection
-    connection.send({
-      type: 'state',
-      now: this.#now(),
-      circle: this.info,
-      me: this.#me(member),
-      people: this.#people(),
-      moments: this.#moments,
-    })
+    this.#sendState(member)
     this.#broadcastPeople()
     return true
   }
@@ -121,7 +116,7 @@ export class Room {
       case 'light':
         return this.#light(member)
       case 'moment':
-        return this.#say(member, message.text)
+        return this.#say(member, message.id, message.text)
       case 'heard':
         return this.#hear(member, message.momentId)
       case 'goodnight':
@@ -163,11 +158,12 @@ export class Room {
     const phase = this.phase
     if (phase === 'booking') return this.#refuse(member, 'too-early')
     if (phase === 'closed') return
+    if ([...this.#members.values()].filter(present).length >= LIMITS.lamps) return this.#refuse(member, 'full')
     if (this.#circle.startsAt === null) this.#start()
     booking.lit = true
     booking.onTime = phase === 'gather' || phase === 'silence'
     this.#store.markLit(booking.personId, booking.onTime)
-    member.connection?.send({ type: 'me', me: this.#me(member) })
+    this.#sendState(member)
     this.#broadcastPeople()
   }
 
@@ -181,31 +177,38 @@ export class Room {
     this.#schedule()
   }
 
-  #say(member: Member, raw: string): void {
+  #say(member: Member, sentId: string, raw: string): void {
     const text = cleanMoment(raw)
     if (!text) return
-    if (!member.booking.lit || member.booking.out || this.phase !== 'circle') return this.#refuse(member, 'not-now')
+    const id = `${member.booking.personId}.${sentId}`
+    const known = this.#moments.find((m) => m.id === id)
+    if (known) {
+      member.connection?.send({ type: 'moment', moment: known })
+      return
+    }
+    if (!present(member) || this.phase !== 'circle') return this.#refuse(member, 'not-now')
     if (text.length > LIMITS.moment) return this.#refuse(member, 'too-long')
     if (hasLink(text)) return this.#refuse(member, 'no-links')
     if (member.momentsLeft <= 0) return this.#refuse(member, 'too-many-moments')
     member.momentsLeft -= 1
     const moment: Moment = {
-      id: randomBytes(6).toString('base64url'),
+      id,
       personId: member.booking.personId,
       text,
       at: this.#now(),
     }
     this.#moments.push(moment)
     member.connection?.send({ type: 'me', me: this.#me(member) })
-    this.#broadcast({ type: 'moment', moment })
+    for (const other of this.#members.values()) if (present(other)) other.connection?.send({ type: 'moment', moment })
   }
 
   #hear(member: Member, momentId: string): void {
     const moment = this.#moments.find((m) => m.id === momentId)
-    if (!moment || !member.booking.lit || moment.personId === member.booking.personId) return
+    if (!moment || !present(member) || moment.personId === member.booking.personId) return
     if (member.heard.has(momentId)) return
     member.heard.add(momentId)
-    this.#members.get(moment.personId)?.connection?.send({ type: 'heard' })
+    const author = this.#members.get(moment.personId)
+    if (author && present(author)) author.connection?.send({ type: 'heard' })
   }
 
   #goodNight(member: Member): void {
@@ -237,18 +240,31 @@ export class Room {
     this.#timer = setTimeout(() => this.#schedule(), Math.min(next - now, 24 * 60 * 60 * 1000))
   }
 
+  #sendState(member: Member): void {
+    member.connection?.send({
+      type: 'state',
+      now: this.#now(),
+      circle: this.info,
+      me: this.#me(member),
+      people: this.#people(),
+      moments: present(member) ? this.#moments : [],
+    })
+  }
+
   #me({ booking, momentsLeft }: Member): Me {
     return { id: booking.personId, onTime: booking.onTime, momentsLeft }
   }
 
   #people(): Person[] {
-    return [...this.#members.values()].map(({ booking, connection }) => ({
-      id: booking.personId,
-      name: booking.name,
-      lit: booking.lit,
-      out: booking.out,
-      online: connection !== null,
-    }))
+    return [...this.#members.values()]
+      .filter(({ booking, connection }) => booking.lit || connection)
+      .map(({ booking, connection }) => ({
+        id: booking.personId,
+        name: booking.name,
+        lit: booking.lit,
+        out: booking.out,
+        online: connection !== null,
+      }))
   }
 
   #broadcastPeople(): void {

@@ -11,6 +11,8 @@ import type { Store } from './store.ts'
 const DIST = join(import.meta.dirname, '../../dist')
 const JOIN_WITHIN_MS = 5_000
 const HEARTBEAT_MS = 15_000
+/** Generous, because everyone at the venue shares one address. */
+const BOOKINGS_PER_ADDRESS = { count: 60, windowMs: 10 * 60_000 }
 
 export interface AppOptions {
   store: Store
@@ -20,8 +22,9 @@ export interface AppOptions {
 
 export async function createApp({ store, eveningAt, now = Date.now }: AppOptions): Promise<FastifyInstance> {
   // Request logs would carry room ids and timing of real people, so only failures are reported.
-  const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096 })
+  const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
   const circles = new Circles(store, eveningAt, now)
+  const allowBooking = limiter(BOOKINGS_PER_ADDRESS, now)
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
 
@@ -43,6 +46,7 @@ export async function createApp({ store, eveningAt, now = Date.now }: AppOptions
     async (request, reply) => {
       const room = circles.get(request.params.id)
       if (!room || room.phase === 'closed' || room.phase === 'farewell') return reply.code(410).send({ error: 'over' })
+      if (!allowBooking(request.ip)) return reply.code(429).send({ error: 'slow-down' })
       const name = cleanName((request.body as { name: string }).name)
       if (!name || name.length > LIMITS.name || hasLink(name)) return reply.code(400).send({ error: 'name' })
       const key = room.book(name)
@@ -107,7 +111,7 @@ export async function createApp({ store, eveningAt, now = Date.now }: AppOptions
       close: (code: number) => ws.close(code),
     }
     let personId: string | null = null
-    const deadline = setTimeout(() => ws.close(CLOSE.unknownKey), JOIN_WITHIN_MS)
+    const deadline = setTimeout(() => ws.close(CLOSE.joinTimeout), JOIN_WITHIN_MS)
 
     ws.on('message', (data) => {
       const message = parse(String(data))
@@ -140,6 +144,17 @@ export async function createApp({ store, eveningAt, now = Date.now }: AppOptions
   return app
 }
 
+function limiter({ count, windowMs }: { count: number; windowMs: number }, now: () => number) {
+  const windows = new Map<string, { start: number; used: number }>()
+  return (address: string): boolean => {
+    for (const [known, window] of windows) if (now() - window.start >= windowMs) windows.delete(known)
+    const window = windows.get(address) ?? { start: now(), used: 0 }
+    windows.set(address, window)
+    window.used += 1
+    return window.used <= count
+  }
+}
+
 function bearer(request: FastifyRequest): string | null {
   return /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? null
 }
@@ -163,7 +178,9 @@ function parse(raw: string): ClientMessage | null {
     case 'join':
       return typeof m.key === 'string' ? { type: 'join', key: m.key } : null
     case 'moment':
-      return typeof m.text === 'string' ? { type: 'moment', text: m.text } : null
+      return typeof m.text === 'string' && typeof m.id === 'string' && /^[\w-]{8,40}$/.test(m.id)
+        ? { type: 'moment', id: m.id, text: m.text }
+        : null
     case 'heard':
       return typeof m.momentId === 'string' ? { type: 'heard', momentId: m.momentId } : null
     case 'ping':

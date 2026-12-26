@@ -1,7 +1,9 @@
 import type { Timing } from './phase.ts'
 
 export const LIMITS = {
-  people: 30,
+  /** Lamps burning at once. Booking alone takes no seat, so no-shows can't fill the room. */
+  lamps: 30,
+  bookings: 200,
   name: 24,
   moment: 280,
   momentsPerPerson: 3,
@@ -39,12 +41,13 @@ export interface Me {
 export type ClientMessage =
   | { type: 'join'; key: string }
   | { type: 'light' }
-  | { type: 'moment'; text: string }
+  /** The id is made by the sender, so a moment sent again after a lost connection counts once. */
+  | { type: 'moment'; id: string; text: string }
   | { type: 'heard'; momentId: string }
   | { type: 'goodnight' }
   | { type: 'ping'; t: number }
 
-export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down'
+export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full'
 
 export type ServerMessage =
   | { type: 'state'; now: number; circle: CircleInfo; me: Me; people: Person[]; moments: Moment[] }
@@ -57,7 +60,7 @@ export type ServerMessage =
   | { type: 'error'; code: RoomError }
 
 /** WebSocket close codes the client acts on. Any other code means "reconnect". */
-export const CLOSE = { unknownKey: 4001, circleOver: 4002, replaced: 4003 } as const
+export const CLOSE = { unknownKey: 4001, circleOver: 4002, replaced: 4003, joinTimeout: 4004 } as const
 
 export function cleanName(raw: string): string {
   return raw.replace(/[\p{C}\s]+/gu, ' ').trim()

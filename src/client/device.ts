@@ -8,11 +8,15 @@ const announce = () => {
 
 /** Must be called directly from a tap: browsers keep sound off until then. */
 export function unlockSound(): void {
-  if (!context) {
-    context = new AudioContext()
-    context.onstatechange = announce
+  try {
+    if (!context) {
+      context = new AudioContext()
+      context.onstatechange = announce
+    }
+    void context.resume().then(announce, announce)
+  } catch {
+    // A circle without bells is still a circle.
   }
-  void context.resume().then(announce, announce)
 }
 
 export function useSoundOn(): boolean {
@@ -57,8 +61,11 @@ type AskMotion = { requestPermission?: () => Promise<PermissionState> }
 /** iPhones ask before sharing how the phone lies, and only in answer to a tap. */
 export function askForMotion(): void {
   if (typeof DeviceOrientationEvent === 'undefined') return
-  // A refusal is fine: the "Good night" button does the same thing.
-  void (DeviceOrientationEvent as unknown as AskMotion).requestPermission?.().catch(() => undefined)
+  try {
+    void (DeviceOrientationEvent as unknown as AskMotion).requestPermission?.().catch(() => undefined)
+  } catch {
+    // A refusal is fine: the "Good night" button does the same thing.
+  }
 }
 
 const FACE_DOWN_MS = 1_200
@@ -106,6 +113,32 @@ export function useWakeLock(active: boolean): void {
       void lock?.release()
     }
   }, [active])
+}
+
+const KEYBOARD_LEAVES = 460
+
+/** On-screen keyboards cover the page without resizing it. Fit the room into what is left. */
+export function useVisibleArea(): void {
+  useEffect(() => {
+    const view = window.visualViewport
+    if (!view) return
+    const root = document.documentElement
+    const fit = () => {
+      root.style.setProperty('--view-height', `${view.height}px`)
+      root.style.setProperty('--view-top', `${view.offsetTop}px`)
+      root.toggleAttribute('data-tight', view.height < KEYBOARD_LEAVES)
+    }
+    fit()
+    view.addEventListener('resize', fit)
+    view.addEventListener('scroll', fit)
+    return () => {
+      view.removeEventListener('resize', fit)
+      view.removeEventListener('scroll', fit)
+      root.removeAttribute('data-tight')
+      root.style.removeProperty('--view-height')
+      root.style.removeProperty('--view-top')
+    }
+  }, [])
 }
 
 export const isTouch = () => matchMedia('(pointer: coarse)').matches

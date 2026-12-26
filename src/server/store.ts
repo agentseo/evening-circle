@@ -32,7 +32,8 @@ export class Store {
   constructor(path: string) {
     this.#db = new DatabaseSync(path)
     this.#db.exec(`
-      PRAGMA journal_mode = WAL;
+      -- Deleted names must really be gone: no write-ahead log to linger in, and freed pages are wiped.
+      PRAGMA journal_mode = DELETE;
       PRAGMA secure_delete = ON;
       CREATE TABLE IF NOT EXISTS circles (
         id TEXT PRIMARY KEY,

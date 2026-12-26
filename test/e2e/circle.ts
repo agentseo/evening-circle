@@ -21,6 +21,16 @@ const problems: string[] = []
 
 async function person(name: string, options: BrowserContextOptions) {
   const context = await browser.newContext(options)
+  await context.addInitScript(() => {
+    const sockets: WebSocket[] = []
+    Object.assign(window, { sockets })
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL) {
+        super(url)
+        sockets.push(this)
+      }
+    }
+  })
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`${name}: ${error.message}`))
   page.on('console', (message) => message.type() === 'error' && problems.push(`${name}: ${message.text()}`))
@@ -93,8 +103,24 @@ try {
   await comeIn(mika)
   await shot(mika, '3-gather')
 
-  await ana.page.getByPlaceholder('A good moment from my day…').fill('I called my sister and we laughed about nothing.')
-  await ana.page.getByRole('button', { name: 'Share' }).click()
+  const box = ana.page.getByPlaceholder('A good moment from my day…')
+  const share = ana.page.getByRole('button', { name: 'Share' })
+  await box.fill('I called my sister and we laughed about nothing.')
+  // An open keyboard leaves about this much of the screen.
+  const full = ana.page.viewportSize()
+  await ana.page.setViewportSize({ width: 390, height: 330 })
+  await ana.page.waitForTimeout(300)
+  await shot(ana, '6-keyboard')
+  for (const part of [box, share]) {
+    const area = await part.boundingBox()
+    assert.ok(area && area.y >= 0 && area.y + area.height <= 330, 'the keyboard must not cover the box or the button')
+  }
+  // The connection drops just as she shares. Her words must survive it.
+  await ana.page.evaluate(() => {
+    for (const socket of (window as unknown as { sockets: WebSocket[] }).sockets) socket.close()
+  })
+  await share.click()
+  if (full) await ana.page.setViewportSize(full)
   await says(niran.page, 'I called my sister and we laughed about nothing.')
   await niran.page.waitForTimeout(1_300)
   await shot(niran, '6-moment')

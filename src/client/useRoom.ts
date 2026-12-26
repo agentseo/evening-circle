@@ -47,7 +47,7 @@ function reduce(model: Model, action: Action): Model {
       return { ...model, online: false, end: action.end }
     case 'state': {
       const { circle, me, people, moments } = action
-      return { ...model, online: true, room: { circle, me, people, moments } }
+      return { ...model, online: true, end: null, room: { circle, me, people, moments } }
     }
     case 'error':
       return { ...model, notice: { kind: 'error', code: action.code, at: Date.now() } }
@@ -70,6 +70,12 @@ function reduce(model: Model, action: Action): Model {
   }
 }
 
+const ENDS: Record<number, RoomEnd | undefined> = {
+  [CLOSE.unknownKey]: 'unknown',
+  [CLOSE.circleOver]: 'over',
+  [CLOSE.replaced]: 'replaced',
+}
+
 const PING_MS = 5_000
 /** No answer for this long means the connection is dead even if the browser hasn't noticed. */
 const SILENT_MS = 12_000
@@ -84,6 +90,7 @@ export function useRoom(session: Session | null) {
   useEffect(() => {
     dispatch({ type: 'reset' })
     if (!session) return
+    /** Set when we leave, or when the server says there is nothing to come back to. */
     let stopped = false
     let retry: ReturnType<typeof setTimeout>
     let failures = 0
@@ -126,9 +133,12 @@ export function useRoom(session: Session | null) {
       ws.onclose = (event) => {
         clearInterval(pinger)
         if (stopped || socket.current !== ws) return
-        if (event.code === CLOSE.unknownKey) return dispatch({ type: 'end', end: 'unknown' })
-        if (event.code === CLOSE.circleOver) return dispatch({ type: 'end', end: 'over' })
-        if (event.code === CLOSE.replaced) return dispatch({ type: 'end', end: 'replaced' })
+        const end = ENDS[event.code]
+        if (end) {
+          stopped = true
+          dispatch({ type: 'end', end })
+          return
+        }
         dispatch({ type: 'offline' })
         retry = setTimeout(connect, Math.min(500 * 2 ** failures++, 5_000))
       }

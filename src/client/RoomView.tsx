@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Phase, boundaries, phaseAt } from '../shared/phase.ts'
 import { LIMITS, type Moment } from '../shared/protocol.ts'
-import { askForMotion, isTouch, ring, unlockSound, useFaceDown, useSoundOn, useWakeLock } from './device.ts'
+import { askForMotion, isTouch, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { Field, type Mood } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { firstStepSlot } from './storage.ts'
@@ -25,14 +25,21 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
   const soundOn = useSoundOn()
   const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now)
 
+  useVisibleArea()
   useWakeLock(lit && !out)
   useBells(phase, lit && !out)
 
+  // Asked for once, a lamp is lit as soon as there is a connection to light it over.
+  const wantsLight = useRef(false)
   const light = useCallback(() => {
+    wantsLight.current = true
+    send({ type: 'light' })
     unlockSound()
     askForMotion()
-    send({ type: 'light' })
   }, [send])
+  useEffect(() => {
+    if (online && wantsLight.current && !lit) send({ type: 'light' })
+  }, [online, lit, send])
   const goodNight = useCallback(() => {
     ring(130, 0.16)
     navigator.vibrate?.(60)
@@ -136,7 +143,13 @@ export function RoomView({ room, online, notice, send, now, onCancel }: Props) {
                 <p>{words.circle.quiet}</p>
               </div>
             )}
-            <Composer left={room.me.momentsLeft} onShare={(text) => send({ type: 'moment', text })} />
+            <Composer
+              left={room.me.momentsLeft}
+              online={online}
+              arrived={(id) => room.moments.some((m) => m.id === `${me.id}.${id}`)}
+              refusedAt={notice?.kind === 'error' ? notice.at : 0}
+              onShare={(id, text) => send({ type: 'moment', id, text })}
+            />
             <button type="button" className="quiet" onClick={goodNight}>
               {words.circle.leave}
             </button>
@@ -202,12 +215,39 @@ function Spoken(props: { moment: Moment; name: string; mine: boolean; answered: 
   )
 }
 
-function Composer({ left, onShare }: { left: number; onShare: (text: string) => boolean }) {
+interface ComposerProps {
+  left: number
+  online: boolean
+  /** The server has this moment. */
+  arrived: (id: string) => boolean
+  refusedAt: number
+  onShare: (id: string, text: string) => void
+}
+
+function Composer({ left, online, arrived, refusedAt, onShare }: ComposerProps) {
   const [text, setText] = useState('')
-  if (left <= 0) return <p className="aside">{words.circle.enough}</p>
+  const [sending, setSending] = useState<{ id: string; text: string } | null>(null)
+
+  // The words stay in the box until the server has them, and go again after a lost connection.
+  const delivered = sending !== null && arrived(sending.id)
+  useEffect(() => {
+    if (!delivered) return
+    setSending(null)
+    setText('')
+  }, [delivered])
+  useEffect(() => {
+    if (online && sending) onShare(sending.id, sending.text)
+    // Sending again is only for a new connection or a new moment.
+    // onShare is a fresh function on every render and must not trigger it.
+  }, [online, sending])
+  useEffect(() => {
+    if (refusedAt) setSending(null)
+  }, [refusedAt])
+
+  if (left <= 0 && !sending) return <p className="aside">{words.circle.enough}</p>
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (text.trim() && onShare(text)) setText('')
+    if (text.trim() && !sending) setSending({ id: newId(), text })
   }
   return (
     <form className="composer" onSubmit={submit}>
@@ -218,10 +258,11 @@ function Composer({ left, onShare }: { left: number; onShare: (text: string) => 
         aria-label={words.circle.placeholder}
         maxLength={LIMITS.moment}
         rows={2}
+        readOnly={sending !== null}
       />
       <div>
         <span className="aside">{words.circle.left(left)}</span>
-        <button type="submit" className="primary" disabled={!text.trim()}>
+        <button type="submit" className="primary" disabled={!text.trim() || sending !== null}>
           {words.circle.share}
         </button>
       </div>
@@ -343,6 +384,10 @@ function useSpokenMoment(moments: Moment[] | null, hidden: ReadonlySet<string>, 
 
   const visible = current && !hidden.has(current.personId) ? current : null
   return { moment: visible, answered, answer: () => setAnswered(true) }
+}
+
+function newId(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function nameOf(people: { id: string; name: string }[], id: string): string {

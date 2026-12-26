@@ -39,6 +39,7 @@ export const words = {
       name: 'Please write a name without links, up to 24 characters.',
       full: 'This circle is full tonight.',
       over: 'This circle has already ended.',
+      busy: 'Too many people are signing up at once. Try again in a few minutes.',
       network: 'That didn’t go through. Check your connection and try again.',
     },
   },
@@ -89,6 +90,7 @@ export const words = {
     'no-links': 'Moments can’t contain links.',
     'too-long': 'That’s a little long. Keep it under 280 characters.',
     'not-now': 'Moments are shared during the circle.',
+    full: 'All thirty lamps are lit tonight. Please come to the next circle.',
     'slow-down': 'One moment, please. Slow down a little.',
   } satisfies Record<RoomError, string>,
 }

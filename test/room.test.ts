@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, test } from 'node:test'
 import { Circles, calendarEvent } from '../src/server/circles.ts'
 import { type Connection, Room } from '../src/server/room.ts'
@@ -28,6 +31,9 @@ class Tab implements Connection {
     return this.all(type).at(-1)
   }
 }
+
+let sent = 0
+const say = (text: string, id = `moment-${++sent}`) => ({ type: 'moment', id, text }) as const
 
 function setup(minutes = -3) {
   const clock = { now: start + minutes * MIN }
@@ -84,9 +90,9 @@ test('those who come after the silence are latecomers, and may still write', () 
   at(3)
   const bo = enter('Bo')
   room.handle(bo.id, { type: 'light' })
-  assert.equal(ana.tab.last('me')?.me.onTime, true)
-  assert.equal(bo.tab.last('me')?.me.onTime, false)
-  room.handle(bo.id, { type: 'moment', text: 'Rain on the roof' })
+  assert.equal(ana.tab.last('state')?.me.onTime, true)
+  assert.equal(bo.tab.last('state')?.me.onTime, false)
+  room.handle(bo.id, say('Rain on the roof'))
   assert.equal(ana.tab.last('moment')?.moment.text, 'Rain on the roof')
 })
 
@@ -96,9 +102,9 @@ test('moments are shared only during the circle, and only by those who lit a lam
   const bo = enter('Bo')
   room.handle(ana.id, { type: 'light' })
   at(1)
-  room.handle(ana.id, { type: 'moment', text: 'Too soon' })
+  room.handle(ana.id, say('Too soon'))
   at(3)
-  room.handle(bo.id, { type: 'moment', text: 'No lamp' })
+  room.handle(bo.id, say('No lamp'))
   assert.equal(ana.tab.all('moment').length, 0)
   assert.equal(ana.tab.last('error')?.code, 'not-now')
   assert.equal(bo.tab.last('error')?.code, 'not-now')
@@ -109,13 +115,13 @@ test('moments have limits', () => {
   const ana = enter('Ana')
   room.handle(ana.id, { type: 'light' })
   at(3)
-  room.handle(ana.id, { type: 'moment', text: 'join us at example.com' })
+  room.handle(ana.id, say('join us at example.com'))
   assert.equal(ana.tab.last('error')?.code, 'no-links')
-  room.handle(ana.id, { type: 'moment', text: 'x'.repeat(LIMITS.moment + 1) })
+  room.handle(ana.id, say('x'.repeat(LIMITS.moment + 1)))
   assert.equal(ana.tab.last('error')?.code, 'too-long')
-  for (let i = 0; i < LIMITS.momentsPerPerson; i++) room.handle(ana.id, { type: 'moment', text: `Good ${i}` })
+  for (let i = 0; i < LIMITS.momentsPerPerson; i++) room.handle(ana.id, say(`Good ${i}`))
   assert.equal(ana.tab.last('me')?.me.momentsLeft, 0)
-  room.handle(ana.id, { type: 'moment', text: 'One more' })
+  room.handle(ana.id, say('One more'))
   assert.equal(ana.tab.last('error')?.code, 'too-many-moments')
   assert.equal(ana.tab.all('moment').length, LIMITS.momentsPerPerson)
 })
@@ -125,7 +131,7 @@ test('"I hear you" reaches only the author, once per listener', () => {
   const [ana, bo, cy] = [enter('Ana'), enter('Bo'), enter('Cy')]
   for (const p of [ana, bo, cy]) room.handle(p.id, { type: 'light' })
   at(3)
-  room.handle(ana.id, { type: 'moment', text: 'A long swim' })
+  room.handle(ana.id, say('A long swim'))
   const momentId = ana.tab.last('moment')?.moment.id ?? ''
   room.handle(bo.id, { type: 'heard', momentId })
   room.handle(bo.id, { type: 'heard', momentId })
@@ -169,10 +175,56 @@ test('a restart keeps the timer, the lamps and who came on time', () => {
   assert.equal(state?.people[0]?.lit, true)
 })
 
-test('the room is full at the limit', () => {
-  const { room } = setup()
-  for (let i = 0; i < LIMITS.people; i++) assert.ok(room.book(`P${i}`))
-  assert.equal(room.book('One too many'), null)
+test('people who booked but did not come take no seat', () => {
+  const { room, enter } = setup()
+  for (let i = 0; i < LIMITS.lamps; i++) assert.ok(room.book(`No-show ${i}`))
+  const guests = Array.from({ length: LIMITS.lamps + 1 }, (_, i) => enter(`Guest ${i}`))
+  for (const guest of guests) room.handle(guest.id, { type: 'light' })
+  const [first, last] = [guests[0], guests.at(-1)]
+  assert.equal(last?.tab.last('error')?.code, 'full')
+  const people = first?.tab.last('people')?.people ?? []
+  assert.equal(people.filter((p) => p.lit).length, LIMITS.lamps)
+  assert.ok(!people.some((p) => p.name.startsWith('No-show')))
+})
+
+test('what people say reaches only those in the circle', () => {
+  const { room, at, enter } = setup()
+  const [ana, bo, cy] = [enter('Ana'), enter('Bo'), enter('Cy')]
+  room.handle(ana.id, { type: 'light' })
+  room.handle(cy.id, { type: 'light' })
+  at(3)
+  room.handle(cy.id, { type: 'goodnight' })
+  room.handle(ana.id, say('Between us'))
+  assert.equal(bo.tab.all('moment').length + cy.tab.all('moment').length, 0)
+  const again = new Tab()
+  room.join(bo.id, again)
+  assert.deepEqual(again.last('state')?.moments, [])
+  room.handle(bo.id, { type: 'light' })
+  assert.deepEqual(again.last('state')?.moments.map((m) => m.text), ['Between us'])
+})
+
+test('a moment sent twice after a lost connection counts once', () => {
+  const { room, at, enter } = setup()
+  const [ana, bo] = [enter('Ana'), enter('Bo')]
+  room.handle(ana.id, { type: 'light' })
+  room.handle(bo.id, { type: 'light' })
+  at(3)
+  room.handle(ana.id, say('Mango rice', 'same-moment'))
+  room.handle(ana.id, say('Mango rice', 'same-moment'))
+  assert.equal(bo.tab.all('moment').length, 1)
+  assert.equal(ana.tab.last('me')?.me.momentsLeft, LIMITS.momentsPerPerson - 1)
+})
+
+test('forgotten names are gone from the disk, not just from the table', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'circle-'))
+  cleanups.push(() => rmSync(dir, { recursive: true }))
+  const store = new Store(join(dir, 'circle.db'))
+  const { id } = store.createCircle('evening', start, start)
+  store.book(id, 'Unforgettable', start)
+  const onDisk = () => readdirSync(dir).some((file) => readFileSync(join(dir, file)).includes('Unforgettable'))
+  assert.ok(onDisk())
+  store.forget(id)
+  assert.ok(!onDisk())
 })
 
 test('after the end only numbers remain, and an hour later the names are gone', async () => {

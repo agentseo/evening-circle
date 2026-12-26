@@ -1,6 +1,6 @@
 import type { CircleInfo } from '../shared/protocol.ts'
 
-export type BookingError = 'name' | 'full' | 'over' | 'network'
+export type BookingError = 'name' | 'full' | 'over' | 'busy' | 'network'
 
 export async function nextCircle(): Promise<{ now: number; circle: CircleInfo | null }> {
   const response = await fetch('/api/circles/next', { cache: 'no-store' })
@@ -19,6 +19,7 @@ export async function book(circleId: string, name: string): Promise<{ key: strin
     if (response.status === 400) return { error: 'name' }
     if (response.status === 409) return { error: 'full' }
     if (response.status === 410) return { error: 'over' }
+    if (response.status === 429) return { error: 'busy' }
   } catch {
     // Falls through to the network error.
   }

@@ -43,7 +43,8 @@ button:disabled { cursor: default; }
 
 /* The room: water above, words below. */
 .screen {
-  position: fixed; inset: 0; display: flex; flex-direction: column;
+  position: fixed; left: 0; right: 0; top: var(--view-top, 0); height: var(--view-height, 100dvh);
+  display: flex; flex-direction: column;
   background: linear-gradient(#101d20, var(--water) 45%, var(--deep));
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   transition: background-color 3s;
@@ -137,6 +138,12 @@ textarea { resize: none; display: block; }
 .night { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
 .night p { font-size: 1.5rem; color: #6f7a77; animation: fade 20s 4s forwards; }
 @keyframes fade { to { color: #2a2f2e; } }
+
+/* The keyboard is open: the water gives way to the words. */
+[data-tight] .field { min-height: 0; flex-basis: 0; overflow: hidden; }
+[data-tight] .panel { min-height: 0; max-height: 100%; gap: .4rem; padding-block: .5rem; }
+[data-tight] .spoken { min-height: 0; gap: .2rem; }
+[data-tight] .spoken blockquote { font-size: 1.15rem; }
 
 @media (min-width: 700px) {
   .panel { min-height: 17rem; padding-bottom: 2.5rem; }
