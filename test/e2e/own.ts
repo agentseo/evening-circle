@@ -15,6 +15,14 @@ mkdirSync(SHOTS, { recursive: true })
 const app = await createApp({ store: new Store(':memory:'), accounts: await openAccounts(), eveningAt: null })
 await app.listen({ host: '127.0.0.1', port: 0 })
 const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/`
+const daily = await createApp({
+  store: new Store(':memory:'),
+  accounts: await openAccounts(),
+  eveningAt: new Date().setHours(20, 0, 0, 0),
+  daily: true,
+})
+await daily.listen({ host: '127.0.0.1', port: 0 })
+const dailyUrl = `http://127.0.0.1:${(daily.server.address() as AddressInfo).port}/`
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM })
 const problems: string[] = []
 
@@ -132,9 +140,27 @@ try {
   await late.goBack()
   await says(late, 'Tomorrow at 21:00')
   await shot(late, 'o7-home')
+
+  // Tomorrow's daily evening isn't on the list yet: only the server knows that this time has it.
+  const sun = await phone(dailyUrl)
+  await says(sun, 'at 20:00')
+  await press(sun, 'New circle')
+  await sun.getByRole('radio', { name: /Open to everyone/ }).check()
+  await sun.getByRole('combobox').selectOption({ index: 3 })
+  await sun.locator('input[type=time]').fill('20:10')
+  await press(sun, 'Next')
+  await agreeAs(sun, 'Sun')
+  await says(sun, 'There is already an open circle around this time')
+  await shot(sun, 'o8-daily')
+  await press(sun, 'See that circle')
+  await sun.getByRole('heading', { name: /at 20:00/ }).waitFor()
+  await press(sun, 'Join the circle')
+  await agreeAs(sun, 'Sun')
+  await says(sun, /See you .*, Sun/)
   assert.deepEqual(problems, [])
   console.log('People made their own circles.')
 } finally {
   await browser.close()
   await app.close()
+  await daily.close()
 }

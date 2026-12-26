@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
 import { AccountPage } from './AccountPage.tsx'
 import { Agreement } from './Agreement.tsx'
-import { type BookingError, book, cancelBooking, enterAgain, makeCircle, practice } from './api.ts'
+import { type Refusal, book, cancelBooking, enterAgain, makeCircle, practice } from './api.ts'
 import { CircleList, CirclePage, MakeCircle } from './Circles.tsx'
 import { boundaries, phaseAt } from '../shared/phase.ts'
 import { morningAfter, nightOf, pageOf, useDiary } from './diary.ts'
@@ -188,7 +188,7 @@ export function App() {
     if (agree) {
       if (!account && agree.to !== 'alone') return <SignIn onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
       const claim = async (name: string) => {
-        const result: { circleId?: string; key: string } | { error: BookingError } =
+        const result: { circleId?: string; key: string } | Refusal =
           agree.to === 'alone'
             ? await practice(name)
             : agree.to === 'make'
@@ -198,7 +198,7 @@ export function App() {
           // The session ran out: asking again who this is brings the sign-in screen back.
           if (result.error === 'sign-in') await loadAccount()
           if (result.error === 'taken') await reload()
-          return result.error
+          return result
         }
         // The name is remembered for the next time.
         if (account && account.name !== name) void loadAccount()
@@ -206,7 +206,7 @@ export function App() {
         settle({ circleId, key: result.key, accountId: agree.to === 'alone' ? null : (account?.id ?? null) })
         return null
       }
-      return <Agreement key={`${me} ${account?.name}`} solo={agree.to === 'alone'} signedIn={!!account} known={account?.name ?? null} claim={claim} onBack={back} />
+      return <Agreement key={`${me} ${account?.name}`} solo={agree.to === 'alone'} signedIn={!!account} known={account?.name ?? null} claim={claim} onCircle={(id) => open({ tab, circle: id })} onBack={back} />
     }
     if (place.make) {
       return (

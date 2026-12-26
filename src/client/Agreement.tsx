@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from 'react'
 import { LIMITS } from '../shared/protocol.ts'
-import type { BookingError } from './api.ts'
+import type { Refusal } from './api.ts'
 import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
@@ -10,22 +10,25 @@ interface AgreementProps {
   /** What this person was called last time. They have also said then that they are an adult. */
   known: string | null
   /** Takes a place. Null when it worked. */
-  claim: (name: string) => Promise<BookingError | null>
+  claim: (name: string) => Promise<Refusal | null>
+  /** To the open circle that already has this time. */
+  onCircle: (id: string) => void
   onBack: () => void
 }
 
 /** The rules, a name, and a word that they are kept. Without it nobody comes in. */
-export function Agreement({ solo = false, signedIn, known, claim, onBack }: AgreementProps) {
+export function Agreement({ solo = false, signedIn, known, claim, onCircle, onBack }: AgreementProps) {
   const [name, setName] = useState(known ?? '')
   const [asking, setAsking] = useState(known === null)
   const [adult, setAdult] = useState(known !== null)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<BookingError | null>(null)
+  const [refusal, setRefusal] = useState<Refusal | null>(null)
+  const other = refusal?.circleId
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
-    setError(await claim(name.trim()))
+    setRefusal(await claim(name.trim()))
     setBusy(false)
   }
 
@@ -64,10 +67,15 @@ export function Agreement({ solo = false, signedIn, known, claim, onBack }: Agre
           {solo ? words.agreement.soloNote : words.agreement.note}{' '}
           {signedIn ? words.agreement.diaryAccount : words.agreement.diaryGuest}
         </p>
-        {error && (
+        {refusal && (
           <p className="error" role="alert">
-            {words.agreement.errors[error]}
+            {words.agreement.errors[refusal.error]}
           </p>
+        )}
+        {other && (
+          <button type="button" className="button" onClick={() => onCircle(other)}>
+            {words.circles.see}
+          </button>
         )}
         <button type="submit" className="primary" disabled={busy || !name.trim() || !adult}>
           {words.agreement.agree}

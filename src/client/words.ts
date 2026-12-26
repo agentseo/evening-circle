@@ -164,7 +164,7 @@ export const words = {
       blocked: 'Your account is blocked, so you can’t join the shared circle.',
       removed: 'You were asked to leave this circle, so you can’t join it again.',
       time: 'This time no longer works. Go back and choose another.',
-      taken: 'Someone has just opened a circle for this time. Go back to join it, or choose another time.',
+      taken: 'There is already an open circle around this time. Join it, or go back and choose another time.',
       enough: 'You already have three circles ahead. Make the next one after one of them.',
       crowded: 'Too many practices are open right now. Try again in a few minutes.',
     },
