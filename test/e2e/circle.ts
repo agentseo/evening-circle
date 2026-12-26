@@ -173,19 +173,28 @@ try {
   for (const { sent } of [ana, niran]) assert.ok(!sent.some((m) => /Call her|Half a thou/.test(m)), 'the diary stays here')
 
   // Mika never lit a lamp, answered nothing and has no diary. The practice morning comes to the others.
-  await niran.page.getByLabel('What stayed with me?').waitFor({ timeout: 60_000 })
+  await niran.page.getByRole('button', { name: 'Write about last night' }).click({ timeout: 60_000 })
   await says(niran.page, 'Half a thou')
   await shot(niran, '10-morning')
   await niran.page.getByLabel('What stayed with me?').fill('Slept with the window open.')
   await niran.page.reload()
-  await niran.page.getByRole('button', { name: 'Your diary' }).click()
+  await niran.page.getByRole('button', { name: 'Diary', exact: true }).click()
+  await niran.page.getByRole('button', { name: /circle at .*Slept with the window open/ }).click()
   assert.equal(await niran.page.getByLabel('What stayed with me?').inputValue(), 'Slept with the window open.')
   await says(niran.page, 'In between → Almost calm')
   assert.equal(await niran.page.getByText('I called my sister').count(), 0, 'only my own words are kept')
+  // The phone's own "back" goes to the list, and from there to the circle.
+  await niran.page.goBack()
+  await says(niran.page, 'Your diary')
+  await niran.page.goBack()
+  await niran.page.getByRole('button', { name: 'Join the circle' }).waitFor()
 
-  await ana.page.getByRole('button', { name: 'Your diary' }).click({ timeout: 20_000 })
+  await ana.page.getByRole('button', { name: 'Diary', exact: true }).click({ timeout: 20_000 })
+  await ana.page.screenshot({ path: `${SHOTS}/11-diary-list-ana.png` })
+  await ana.page.getByRole('button', { name: /circle at/ }).click()
   await says(ana.page, 'I called my sister and we laughed about nothing.')
   await ana.page.screenshot({ path: `${SHOTS}/11-diary-ana.png`, fullPage: true })
+  await ana.page.getByRole('button', { name: 'Back' }).click()
   const [file] = await Promise.all([
     ana.page.waitForEvent('download'),
     ana.page.getByRole('button', { name: 'Download the diary' }).click(),

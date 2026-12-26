@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { LIMITS } from '../shared/protocol.ts'
 import {
   type Entry,
@@ -12,52 +12,84 @@ import {
   useDiary,
   useDiaryOwner,
 } from './diary.ts'
+import { ClaimDiary } from './ClaimDiary.tsx'
 import { diaryWords } from './diary-words.ts'
 import { isApp, shareText } from './native.ts'
+import { Remove } from './Remove.tsx'
+import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
 const FILE = 'evening-circle-diary.md'
 
-export function DiaryPage({ onBack }: { onBack: () => void }) {
+interface DiaryPageProps {
+  /** The account a guest's entries may be moved to. */
+  claim: string | null
+  onOpen: (entryId: string) => void
+  tabs: ReactNode
+}
+
+/** Every evening is a line here, and a page of its own. */
+export function DiaryPage({ claim, onOpen, tabs }: DiaryPageProps) {
   const { entries, kept } = useDiary()
   const inAccount = typeof useDiaryOwner() === 'string'
   const [notShared, setNotShared] = useState(false)
   return (
     <main className="page">
       <h1>{words.diary.title}</h1>
-      {entries.length === 0 && <p className="aside">{words.diary.empty}</p>}
-      {(inAccount || entries.length > 0) && <p className="aside">{inAccount ? diaryWords.inAccount : words.diary.note}</p>}
+      {claim && <ClaimDiary diary={claim} />}
       {!kept && <p className="error">{inAccount ? diaryWords.notKeptHere : words.diary.notKept}</p>}
-      {entries
-        .toSorted((a, b) => b.startedAt - a.startedAt)
-        .map((entry) => (
-          <article key={entry.id} className="entry">
-            <h2>{titleOf(entry)}</h2>
-            <Told entry={entry} />
-            <Morning entry={entry} />
-            <Remove
-              label={words.diary.remove}
-              question={words.diary.removeSure}
-              onRemove={() => removeEntry(entry.id)}
-            />
-          </article>
-        ))}
+      {entries.length === 0 ? (
+        <p className="aside">{words.diary.empty}</p>
+      ) : (
+        <ul className="rows">
+          {entries
+            .toSorted((a, b) => b.startedAt - a.startedAt)
+            .map((entry) => (
+              <li key={entry.id}>
+                <button type="button" onClick={() => onOpen(entry.id)}>
+                  <strong>{titleOf(entry)}</strong>
+                  <span>{glimpse(entry)}</span>
+                </button>
+              </li>
+            ))}
+        </ul>
+      )}
+      <p className="aside">{inAccount ? diaryWords.inAccount : words.diary.note}</p>
       {entries.length > 0 && (
         <>
-          <button
-            type="button"
-            className="primary"
-            onClick={async () => setNotShared(!(await download(entries)))}
-          >
+          <button type="button" className="button" onClick={async () => setNotShared(!(await download(entries)))}>
             {words.diary.download}
           </button>
           {notShared && <p className="error">{diaryWords.notShared}</p>}
           <Remove label={words.diary.clear} question={words.diary.clearSure} onRemove={clearDiary} />
         </>
       )}
-      <button type="button" className="button" onClick={onBack}>
-        {words.diary.back}
-      </button>
+      {tabs}
+    </main>
+  )
+}
+
+/** The words by which an evening is recognised. */
+const glimpse = (entry: Entry) =>
+  entry.morning.trim() || entry.taking.trim() || entry.shared[0]?.text || changeOf(entry) || words.diary.quiet
+
+export function EntryPage({ entry, onBack, tabs }: { entry: Entry; onBack: () => void; tabs: ReactNode }) {
+  return (
+    <main className="page">
+      <Top title={titleOf(entry)} onBack={onBack} />
+      <article className="entry">
+        <Told entry={entry} />
+        <Morning entry={entry} />
+      </article>
+      <Remove
+        label={words.diary.remove}
+        question={words.diary.removeSure}
+        onRemove={() => {
+          removeEntry(entry.id)
+          onBack()
+        }}
+      />
+      {tabs}
     </main>
   )
 }
@@ -85,7 +117,7 @@ function Told({ entry }: { entry: Entry }) {
   )
 }
 
-export function Morning({ entry }: { entry: Entry }) {
+function Morning({ entry }: { entry: Entry }) {
   return (
     <label className="text-field">
       {words.diary.morning}
@@ -96,28 +128,6 @@ export function Morning({ entry }: { entry: Entry }) {
         onChange={(event) => updateEntry(entry.id, { morning: event.target.value })}
       />
     </label>
-  )
-}
-
-export function Remove({ label, question, onRemove }: { label: string; question: string; onRemove: () => void }) {
-  const [asked, setAsked] = useState(false)
-  if (!asked) {
-    return (
-      <button type="button" className="quiet" onClick={() => setAsked(true)}>
-        {label}
-      </button>
-    )
-  }
-  return (
-    <div className="sure" role="alertdialog" aria-label={question}>
-      <p>{question}</p>
-      <button type="button" className="button" onClick={() => setAsked(false)}>
-        {words.diary.keep}
-      </button>
-      <button type="button" className="button danger" onClick={onRemove}>
-        {words.diary.delete}
-      </button>
-    </div>
   )
 }
 

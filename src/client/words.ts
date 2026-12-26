@@ -3,6 +3,7 @@ import type { RoomError } from '../shared/protocol.ts'
 /** Every text people see lives here, so another language is one more object like this. */
 export const words = {
   title: 'Evening Circle',
+  tabs: { label: 'Menu', circle: 'Circle', diary: 'Diary', you: 'You', back: 'Back', open: 'Your circle is open. Come in' },
   home: {
     practice: 'Practice circle',
     invitation: 'Twenty minutes to end the day together. Two minutes of silence, good moments from the day, then phones down.',
@@ -15,9 +16,7 @@ export const words = {
     offline: 'Can’t reach the circle. Check your connection.',
     retry: 'Try again',
     alone: 'Try it alone first',
-    signIn: 'Sign in',
-    you: 'You',
-    owner: 'Owner',
+    morning: 'Write about last night',
   },
   signIn: {
     title: 'Sign in',
@@ -43,10 +42,10 @@ export const words = {
   },
   you: {
     title: 'You',
+    ownerHint: 'Who waits for a decision, who hosts, who is blocked',
     role: { member: '', host: 'You can host circles.', owner: 'You own this circle.' },
     blocked: 'Your account is blocked, so you can’t join the shared circle.',
     history: 'What happened',
-    noHistory: 'Nothing so far.',
     events: {
       removed: 'A host asked you to leave a circle.',
       blocked: 'Your account was blocked.',
@@ -61,10 +60,8 @@ export const words = {
     keep: 'Keep my account',
     removeYes: 'Delete account',
     failed: 'That didn’t go through. Check your connection and try again.',
-    back: 'Back',
   },
   owner: {
-    title: 'Owner',
     open: 'To look at',
     nothing: 'Nothing is waiting.',
     accounts: 'People',
@@ -94,7 +91,6 @@ export const words = {
     unblock: 'Unblock',
     unblockSure: (who: string) => `Let ${who} join circles again?`,
     cancel: 'Cancel',
-    back: 'Back',
   },
   agreement: {
     title: 'What we agree on',
@@ -116,7 +112,6 @@ export const words = {
     name: 'Your name',
     adult: 'I am 18 or older',
     agree: 'I agree, count me in',
-    back: 'Back',
     errors: {
       name: 'Please write a name without links, up to 24 characters.',
       full: 'This circle is full tonight.',
@@ -141,6 +136,7 @@ export const words = {
     reminderRefused: 'We couldn’t set a reminder. Notifications may be off, or the circle is less than 15 minutes away.',
   },
   gather: {
+    notNow: 'Not now',
     title: 'Is your day done?',
     hold: 'Hold to light your lamp',
     release: 'Let go',
@@ -190,8 +186,7 @@ export const words = {
   },
   diary: {
     title: 'Your diary',
-    open: 'Your diary',
-    lastNight: 'Your last circle',
+    quiet: 'A quiet evening',
     note: 'It is kept on this device, and in your account if you are signed in. A browser may clear it one day, so download a copy too.',
     empty: 'Nothing here yet. After a circle, your own words will be waiting.',
     notKept: 'This browser doesn’t let us save the diary. It will be gone when you close the page.',
@@ -210,7 +205,6 @@ export const words = {
     clearSure: 'Delete every entry for good?',
     keep: 'Keep',
     delete: 'Delete',
-    back: 'Back',
   },
   farewell: {
     title: 'Time for bed',

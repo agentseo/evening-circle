@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AccountEvent, OwnerAccount, OwnerView } from '../shared/account.ts'
 import { changeStanding, judge, ownerView } from './account.ts'
 import { Sure, day } from './AccountPage.tsx'
+import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
 /** What waits for a decision, then everyone who has an account. */
@@ -31,7 +32,7 @@ export function OwnerPage({ onBack }: { onBack: () => void }) {
 
   return (
     <main className="page">
-      <h1>{words.owner.title}</h1>
+      <Top title={words.person.ownerPage} onBack={onBack} />
       {failed && (
         <p className="error" role="alert">
           {words.owner.notDone}
@@ -69,9 +70,6 @@ export function OwnerPage({ onBack }: { onBack: () => void }) {
           ))}
         </>
       )}
-      <button type="button" className="button" onClick={onBack}>
-        {words.owner.back}
-      </button>
     </main>
   )
 }

@@ -1,12 +1,11 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
 import { phaseAt } from '../shared/phase.ts'
 import { type CircleInfo, LIMITS } from '../shared/protocol.ts'
 import { loadAccount, useAccount } from './account.ts'
 import { type BookingError, book, nextCircle, practice as practiceAlone } from './api.ts'
-import { ClaimDiary } from './ClaimDiary.tsx'
-import { type Entry, lastNight, useDiary } from './diary.ts'
-import { Morning } from './DiaryPage.tsx'
+import { lastNight, useDiary } from './diary.ts'
 import { Field } from './Field.tsx'
+import { Top } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import type { Session } from './storage.ts'
 import { words } from './words.ts'
@@ -17,24 +16,24 @@ const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true, 
 
 interface HomeProps {
   onBooked: (session: Session) => void
-  onRead: () => void
-  onYou: () => void
-  onOwner: () => void
+  /** Opens last night's page of the diary. */
+  onMorning: (entryId: string) => void
+  tabs: ReactNode
 }
 
-export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
+export function Home({ onBooked, onMorning, tabs }: HomeProps) {
   const { account, canSignIn } = useAccount()
   const { entries } = useDiary()
   const last = lastNight(entries, Date.now())
-  const diary = entries.length > 0 && (
-    <button type="button" className="quiet" onClick={onRead}>
-      {words.diary.open}
+  const morning = last && !last.morning.trim() && (
+    <button type="button" className="button" onClick={() => onMorning(last.id)}>
+      {words.home.morning}
     </button>
   )
   const [circle, setCircle] = useState<CircleInfo | null | 'loading' | 'offline'>('loading')
   const [skew, setSkew] = useState(0)
-  /** Where the person is heading: the shared circle, a practice for one, or only to sign in. */
-  const [heading, setHeading] = useState<'circle' | 'solo' | 'sign-in' | null>(null)
+  /** Where the person is heading: the shared circle or a practice for one. */
+  const [heading, setHeading] = useState<'circle' | 'solo' | null>(null)
   const back = () => setHeading(null)
 
   const load = useCallback(async () => {
@@ -52,7 +51,7 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
     return () => clearInterval(timer)
   }, [load])
 
-  if (!account && (heading === 'circle' || heading === 'sign-in')) {
+  if (!account && heading === 'circle') {
     return <SignIn canSignIn={canSignIn} onBack={back} />
   }
   if (heading === 'solo') {
@@ -71,24 +70,15 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
     )
   }
 
-  if (circle === 'loading') return <main className="screen" />
+  if (circle === 'loading') {
+    return (
+      <main className="screen">
+        <div className="field" />
+        {tabs}
+      </main>
+    )
+  }
 
-  const links = (
-    <div className="links">
-      {diary}
-      {account && (
-        <button type="button" className="quiet" onClick={onYou}>
-          {words.home.you}
-        </button>
-      )}
-      {account?.role === 'owner' && (
-        <button type="button" className="quiet" onClick={onOwner}>
-          {words.home.owner}
-        </button>
-      )}
-    </div>
-  )
-  const claimed = account && <ClaimDiary diary={account.diary} />
   const alone = (className: string) => (
     <button type="button" className={className} onClick={() => setHeading('solo')}>
       {words.home.alone}
@@ -110,17 +100,11 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
             <>
               <p>{words.home.noneHint}</p>
               {alone('primary')}
-              {!account && (
-                <button type="button" className="button" onClick={() => setHeading('sign-in')}>
-                  {words.home.signIn}
-                </button>
-              )}
             </>
           )}
-          {last && <LastNight entry={last} />}
-          {claimed}
-          {links}
+          {morning}
         </section>
+        {tabs}
       </main>
     )
   }
@@ -167,7 +151,6 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
     <main className="screen">
       <Field people={[WELCOME, ...coming]} meId={WELCOME.id} breathingFrom={null} now={Date.now} speakerId={null} hidden={NOBODY} flare={0} />
       <section className="panel">
-        {last && <LastNight entry={last} />}
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>
         <p>{practice ? words.home.practiceInvitation : words.home.invitation}</p>
         <p className="aside">{begun ? words.home.begun : words.home.coming(circle.booked)}</p>
@@ -182,26 +165,10 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
             {alone('quiet')}
           </>
         )}
-        {claimed}
-        {links}
+        {morning}
       </section>
+      {tabs}
     </main>
-  )
-}
-
-function LastNight({ entry }: { entry: Entry }) {
-  const { kept } = useDiary()
-  return (
-    <aside className="last-night">
-      <h2>{words.diary.lastNight}</h2>
-      {entry.taking.trim() && (
-        <p>
-          {words.diary.taking}: {entry.taking}
-        </p>
-      )}
-      <Morning entry={entry} />
-      {!kept && <p className="error">{words.diary.notKept}</p>}
-    </aside>
   )
 }
 
@@ -228,7 +195,7 @@ function Agreement({ solo = false, signedIn, claim, onBack }: AgreementProps) {
 
   return (
     <main className="page">
-      <h1>{words.agreement.title}</h1>
+      <Top title={words.agreement.title} onBack={onBack} />
       <ul className="rules">
         {words.agreement.rules.map((rule) => (
           <li key={rule}>{rule}</li>
@@ -260,9 +227,6 @@ function Agreement({ solo = false, signedIn, claim, onBack }: AgreementProps) {
         )}
         <button type="submit" className="primary" disabled={busy || !name.trim() || !adult}>
           {words.agreement.agree}
-        </button>
-        <button type="button" className="quiet" onClick={onBack}>
-          {words.agreement.back}
         </button>
       </form>
     </main>

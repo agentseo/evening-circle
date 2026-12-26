@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { breathAt } from '../shared/breath.ts'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { type ClientMessage, LIMITS, type Moment, type Person, type SharedMarks } from '../shared/protocol.ts'
@@ -20,13 +20,13 @@ const CLOSING_MS = 2 * 60_000
 type Props = ReturnType<typeof useRoom> & {
   session: Session
   onCancel: () => void
-  onRead: () => void
-  /** Absent for a guest, and for everyone but the owner. */
-  onYou?: () => void
+  /** Shown until my lamp is lit. */
+  tabs: ReactNode
+  /** Absent for everyone but the owner. */
   onOwner?: () => void
 }
 
-export function RoomView({ room, online, notice, send, now, session, onCancel, onRead, onYou, onOwner }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, tabs, onOwner }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -99,7 +99,15 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
   const freshNotice = notice && Date.now() - notice.at < NOTICE_MS ? notice : null
 
-  if (!room || !phase || !me) return <main className="screen">{!online && <Reconnecting />}</main>
+  if (!room || !phase || !me) {
+    return (
+      <main className="screen">
+        {!online && <Reconnecting />}
+        <div className="field" />
+        {tabs}
+      </main>
+    )
+  }
   if (out || leaving || phase === 'closed') return <Night />
 
   const marks = boundaries(room.circle)
@@ -162,23 +170,6 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
             <button type="button" className="quiet" onClick={onCancel}>
               {words.booked.cancel}
             </button>
-            <div className="links">
-              {diary.entries.length > 0 && (
-                <button type="button" className="quiet" onClick={onRead}>
-                  {words.diary.open}
-                </button>
-              )}
-              {onYou && (
-                <button type="button" className="quiet" onClick={onYou}>
-                  {words.home.you}
-                </button>
-              )}
-              {onOwner && (
-                <button type="button" className="quiet" onClick={onOwner}>
-                  {words.home.owner}
-                </button>
-              )}
-            </div>
           </>
         )}
 
@@ -191,6 +182,9 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 {untilStart === null ? words.gather.waitingPractice : words.gather.waiting(duration(untilStart))}
               </p>
             )}
+            <button type="button" className="quiet" onClick={onCancel}>
+              {words.gather.notNow}
+            </button>
           </>
         )}
 
@@ -352,6 +346,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
           </p>
         )}
       </section>
+      {!lit && tabs}
 
       {person && (
         <PersonSheet
@@ -631,15 +626,17 @@ export function Removed({ onBack }: { onBack: () => void }) {
   )
 }
 
-export function Replaced({ onContinue }: { onContinue: () => void }) {
+export function Replaced({ onContinue, tabs }: { onContinue: () => void; tabs: ReactNode }) {
   return (
     <main className="screen">
+      <div className="field" />
       <section className="panel">
         <h1>{words.replaced.title}</h1>
         <button type="button" className="primary" onClick={onContinue}>
           {words.replaced.button}
         </button>
       </section>
+      {tabs}
     </main>
   )
 }

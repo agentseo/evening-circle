@@ -1,20 +1,20 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import type { MyAccount } from '../shared/account.ts'
 import { loadAccount } from './account.ts'
-import { ClaimDiary } from './ClaimDiary.tsx'
 import { Growth } from './Growth.tsx'
 import { words } from './words.ts'
 
 interface Props {
   account: MyAccount
-  onRead: () => void
-  onBack: () => void
+  /** Only for the owner. */
+  onOwner?: () => void
+  tabs: ReactNode
   /** 'unsent' erases nothing; force signs out anyway. */
   onSignOut: (force: boolean) => Promise<'done' | 'unsent' | 'failed'>
   onDelete: () => Promise<boolean>
 }
 
-export function AccountPage({ account, onRead, onBack, onSignOut, onDelete }: Props) {
+export function AccountPage({ account, onOwner, onSignOut, onDelete, tabs }: Props) {
   const [unsent, setUnsent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -36,17 +36,21 @@ export function AccountPage({ account, onRead, onBack, onSignOut, onDelete }: Pr
       <p className="aside breakable">{account.email}</p>
       {words.you.role[account.role] && <p>{words.you.role[account.role]}</p>}
       {account.blocked && <p className="error">{words.you.blocked}</p>}
+      {onOwner && (
+        <ul className="rows">
+          <li>
+            <button type="button" onClick={onOwner}>
+              <strong>{words.person.ownerPage}</strong>
+              <span>{words.you.ownerHint}</span>
+            </button>
+          </li>
+        </ul>
+      )}
       <Growth tally={account.tally} />
-      <ClaimDiary diary={account.diary} />
-      <button type="button" className="button" onClick={onRead}>
-        {words.diary.open}
-      </button>
 
-      <section>
-        <h2>{words.you.history}</h2>
-        {account.history.length === 0 ? (
-          <p className="aside">{words.you.noHistory}</p>
-        ) : (
+      {account.history.length > 0 && (
+        <section>
+          <h2>{words.you.history}</h2>
           <ul className="history">
             {account.history.map(({ kind, at }) => (
               <li key={`${kind}-${at}`}>
@@ -54,8 +58,8 @@ export function AccountPage({ account, onRead, onBack, onSignOut, onDelete }: Pr
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {failed && (
         <p className="error" role="alert">
@@ -85,9 +89,7 @@ export function AccountPage({ account, onRead, onBack, onSignOut, onDelete }: Pr
         confirm={words.you.removeYes}
         onConfirm={async () => setFailed(!(await onDelete()))}
       />
-      <button type="button" className="quiet" onClick={onBack}>
-        {words.you.back}
-      </button>
+      {tabs}
     </main>
   )
 }

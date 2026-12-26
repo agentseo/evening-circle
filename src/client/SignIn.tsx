@@ -1,11 +1,12 @@
-import { type FormEvent, useEffect, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { type SignInError, sendCode, signIn } from './account.ts'
+import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
 const RESEND_S = 30
 
 /** An address, then the code sent to it. Success is heard through the account itself. */
-export function SignIn({ canSignIn, onBack }: { canSignIn: boolean; onBack: () => void }) {
+export function SignIn({ canSignIn, onBack, tabs }: { canSignIn: boolean; onBack?: () => void; tabs?: ReactNode }) {
   const [email, setEmail] = useState('')
   /** The address a code went to, or null while none has. */
   const [sentTo, setSentTo] = useState<string | null>(null)
@@ -49,7 +50,7 @@ export function SignIn({ canSignIn, onBack }: { canSignIn: boolean; onBack: () =
 
   return (
     <main className="page">
-      <h1>{words.signIn.title}</h1>
+      {onBack ? <Top title={words.signIn.title} onBack={onBack} /> : <h1>{words.signIn.title}</h1>}
       {!canSignIn ? (
         <p>{words.signIn.unavailable}</p>
       ) : sentTo === null ? (
@@ -109,9 +110,7 @@ export function SignIn({ canSignIn, onBack }: { canSignIn: boolean; onBack: () =
           </button>
         </>
       )}
-      <button type="button" className="quiet" onClick={onBack}>
-        {words.agreement.back}
-      </button>
+      {tabs}
     </main>
   )
 }

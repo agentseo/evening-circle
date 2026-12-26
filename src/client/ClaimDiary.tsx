@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { claimGuest, dropGuest, useDiaryOwner, useGuestCount } from './diary.ts'
-import { Remove } from './DiaryPage.tsx'
 import { diaryWords } from './diary-words.ts'
+import { Remove } from './Remove.tsx'
 import './diary.css'
 
 /** Who has already said to leave them, until the page is reloaded. */
