@@ -7,6 +7,8 @@ import { type Mail, createMail } from './mail.ts'
 import { Store } from './store.ts'
 import { LiveKitVoice, type Voice } from './voice.ts'
 
+// Addresses and names are nobody else's business on this machine.
+process.umask(0o077)
 const dataDir = process.env.DATA_DIR ?? 'data'
 mkdirSync(dataDir, { recursive: true })
 
