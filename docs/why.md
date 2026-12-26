@@ -21,6 +21,19 @@ phone face down.
 a person ends their day, not when they fall asleep. And we do ask people to use a phone in the
 evening, for twenty minutes, to stop using it afterwards.
 
+## Letting go: the evening knows what to do, and we don't do it
+
+- Going to bed later than you meant to, with nothing stopping you, has a name: bedtime procrastination. In a
+  survey of 177 people, those who did it more reported getting too little sleep more often [16].
+- Across 91 samples and 38,124 employees, people who let go of work in their free time reported better sleep
+  and less exhaustion. The more they worked in the evening, the less they let go [17].
+
+*In the circle:* an alarm can be put off, but here people are waiting at a set time. Lighting the lamp means
+"my day is done".
+
+*Limits:* both show links in what people say about themselves, not causes. That company at a set time helps
+someone stop is our own idea, and the thing we want to find out.
+
 ## Silence: a pause between the day and the night
 
 - A 2024 review brings together studies of meditation, prayer and yoga with stress biology. It proposes
@@ -101,3 +114,5 @@ meta-analysis [13], and [12] shows a link, not a cause.
 13. Davis et al. (2016). Thankful for the little things: a meta-analysis of gratitude interventions. *Journal of Counseling Psychology*. [doi:10.1037/cou0000107](https://doi.org/10.1037/cou0000107)
 14. Crosswell et al. (2024). Deep rest: an integrative model of how contemplative practices combat stress and enhance the body's restorative capacity. *Psychological Review*. [doi:10.1037/rev0000453](https://doi.org/10.1037/rev0000453)
 15. Rimé et al. (2020). Intrapersonal, interpersonal, and social outcomes of the social sharing of emotion. *Current Opinion in Psychology*. [doi:10.1016/j.copsyc.2019.08.024](https://doi.org/10.1016/j.copsyc.2019.08.024)
+16. Kroese et al. (2014). Bedtime procrastination: introducing a new area of procrastination. *Frontiers in Psychology*. [doi:10.3389/fpsyg.2014.00611](https://doi.org/10.3389/fpsyg.2014.00611)
+17. Wendsche & Lohmann-Haislah (2017). A meta-analysis on antecedents and outcomes of detachment from work. *Frontiers in Psychology*. [doi:10.3389/fpsyg.2016.02072](https://doi.org/10.3389/fpsyg.2016.02072)
