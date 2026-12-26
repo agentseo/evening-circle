@@ -65,9 +65,10 @@ test('people see each other arrive, light up and say good night', () => {
   const ana = enter('Ana')
   const bo = enter('Bo')
   room.handle(ana.id, { type: 'light' })
+  room.handle(bo.id, { type: 'light' })
   assert.deepEqual(
     bo.tab.last('people')?.people.map((p) => [p.name, p.lit, p.online]),
-    [['Ana', true, true], ['Bo', false, true]],
+    [['Ana', true, true], ['Bo', true, true]],
   )
   at(18)
   room.handle(ana.id, { type: 'goodnight' })
@@ -159,6 +160,41 @@ test('a second tab replaces the first, and the old one closing changes nothing',
   assert.equal(ana.tab.closed, CLOSE.replaced)
   room.leave(ana.id, ana.tab)
   assert.equal(second.last('people')?.people[0]?.online, true)
+})
+
+test('names are only for those in the circle', () => {
+  const { room, at, enter } = setup()
+  const [ana, bo] = [enter('Ana'), enter('Bo')]
+  room.handle(ana.id, { type: 'light' })
+  const seen = (tab: Tab) => tab.last('people')?.people.map((p) => [p.name, p.voiceId !== ''])
+  assert.deepEqual(seen(bo.tab), [['', false], ['Bo', true]])
+  room.handle(bo.id, { type: 'light' })
+  assert.deepEqual(seen(bo.tab), [['Ana', true], ['Bo', true]])
+  at(18)
+  room.handle(bo.id, { type: 'goodnight' })
+  assert.deepEqual(seen(bo.tab), [['', false], ['Bo', true]])
+})
+
+test('an old tab that wakes up neither pushes out the new one nor speaks for it', () => {
+  const { room, at, enter } = setup()
+  const ana = enter('Ana')
+  const [first, second, woken] = [new Tab(), new Tab(), new Tab()]
+  room.join(ana.id, first, 'one')
+  room.join(ana.id, second, 'two')
+  room.handle(ana.id, { type: 'light' }, second)
+  room.join(ana.id, woken, 'one', true)
+  assert.equal(woken.closed, CLOSE.replaced)
+  assert.equal(second.closed, null)
+  at(18)
+  room.handle(ana.id, { type: 'goodnight' }, first)
+  assert.equal(second.last('people')?.people[0]?.out, false)
+  // Its own connection may come back, and "Continue here" may take over.
+  const again = new Tab()
+  room.join(ana.id, again, 'two', true)
+  assert.equal(again.closed, null)
+  const chosen = new Tab()
+  room.join(ana.id, chosen, 'one')
+  assert.equal(again.closed, CLOSE.replaced)
 })
 
 test('a restart keeps the timer, the lamps and who came on time', () => {

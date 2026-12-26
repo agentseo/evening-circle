@@ -1,7 +1,7 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { LIMITS, type Moment } from '../shared/protocol.ts'
-import { askForMotion, isTouch, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
+import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { type Entry, keepCircle, updateEntry, useDiary } from './diary.ts'
 import { Field, type Mood } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
@@ -30,9 +30,11 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const mic = room?.mic ?? null
   const talking = mic?.status === 'held'
   const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now, talking)
+  const [leaving, setLeaving] = useState(false)
   const voice = useVoice({
     session,
-    active: mic !== null && lit && !out && (phase === 'silence' || phase === 'circle'),
+    online,
+    active: mic !== null && lit && !out && !leaving && (phase === 'silence' || phase === 'circle'),
     mic,
     meId: room?.me.id ?? null,
     people: room?.people ?? [],
@@ -64,18 +66,22 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const ended = entry?.endedAt ?? null
   const goodNight = useCallback(() => {
     if (circleId && ended === null) updateEntry(circleId, { endedAt: now() })
+    setLeaving(true)
     ring(130, 0.16)
     navigator.vibrate?.(60)
-    send({ type: 'goodnight' })
-  }, [send, now, circleId, ended])
-  useCountedMarks(online && phase === 'farewell' && lit && !out, entry, send)
+  }, [now, circleId, ended])
+  // Leaving is instant here. The others learn about it as soon as there is a connection.
+  useEffect(() => {
+    if (leaving && online && lit && !out) send({ type: 'goodnight' })
+  }, [leaving, online, lit, out, send])
+  useCountedMarks(online && !leaving && phase === 'farewell' && lit && !out, entry, send)
   useFaceDown(phase === 'farewell' && lit && !out, goodNight)
 
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
   const freshNotice = notice && Date.now() - notice.at < NOTICE_MS ? notice : null
 
   if (!room || !phase || !me) return <main className="screen">{!online && <Reconnecting />}</main>
-  if (out || phase === 'closed') return <Night />
+  if (out || leaving || phase === 'closed') return <Night />
 
   const marks = boundaries(room.circle)
   const untilStart = marks ? marks.silenceAt - time : null
@@ -509,10 +515,6 @@ function useSpokenMoment(
 
   const visible = current && !hidden.has(current.personId) ? current : null
   return { moment: visible, answered, answer: () => setAnswered(true) }
-}
-
-function newId(): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 function nameOf(people: { id: string; name: string }[], id: string): string {

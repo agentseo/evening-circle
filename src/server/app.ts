@@ -129,14 +129,14 @@ export async function createApp({ store, eveningAt, voice = null, now = Date.now
       const room = circles.get(circleId)
       if (!room) return ws.close(CLOSE.circleOver)
       if (message.type !== 'join') {
-        if (personId) room.handle(personId, message)
+        if (personId) room.handle(personId, message, connection)
         return
       }
       if (personId) return
       clearTimeout(deadline)
       const booking = store.findBooking(message.key)
       if (booking?.circleId !== circleId) return ws.close(CLOSE.unknownKey)
-      if (!room.join(booking.personId, connection)) return ws.close(CLOSE.circleOver)
+      if (!room.join(booking.personId, connection, message.tab, message.returning)) return ws.close(CLOSE.circleOver)
       personId = booking.personId
     })
     ws.on('close', () => {
@@ -188,7 +188,9 @@ function parse(raw: string): ClientMessage | null {
   const m = value as Record<string, unknown>
   switch (m.type) {
     case 'join':
-      return typeof m.key === 'string' ? { type: 'join', key: m.key } : null
+      return typeof m.key === 'string' && typeof m.tab === 'string' && m.tab.length <= 40
+        ? { type: 'join', key: m.key, tab: m.tab, returning: m.returning === true }
+        : null
     case 'moment':
       return typeof m.text === 'string' && typeof m.id === 'string' && /^[\w-]{8,40}$/.test(m.id)
         ? { type: 'moment', id: m.id, text: m.text }

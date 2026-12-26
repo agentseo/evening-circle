@@ -9,9 +9,10 @@ export interface Voice {
   allow(room: string, voiceId: string): Promise<void>
   /**
    * Makes sure that only the holder may speak and only those present may listen.
-   * Resolves when the service has confirmed it, and rejects otherwise.
+   * Resolves when the service has confirmed it, and rejects otherwise. The answer says whether the
+   * holder's sound is really arriving.
    */
-  reconcile(room: string, holder: string | null, isPresent: (voiceId: string) => boolean): Promise<void>
+  reconcile(room: string, holder: string | null, isPresent: (voiceId: string) => boolean): Promise<boolean>
   close(room: string): Promise<void>
 }
 
@@ -42,12 +43,13 @@ export class LiveKitVoice implements Voice {
     await this.#rooms.updateParticipant(room, voiceId, { permission: SPEAKER })
   }
 
-  async reconcile(room: string, holder: string | null, isPresent: (voiceId: string) => boolean): Promise<void> {
+  async reconcile(room: string, holder: string | null, isPresent: (voiceId: string) => boolean): Promise<boolean> {
     const mayNotSpeak = (p: Listed) => p.canPublish && p.id !== holder
     const people = await this.#list(room)
     const strangers = people.filter((p) => !isPresent(p.id))
     const intruders = people.filter((p) => isPresent(p.id) && mayNotSpeak(p))
-    if (strangers.length === 0 && intruders.length === 0) return
+    const audible = people.some((p) => p.id === holder && p.canPublish && p.hasTrack)
+    if (strangers.length === 0 && intruders.length === 0) return audible
 
     await Promise.all([
       ...strangers.map((p) => this.#remove(room, p.id)),
@@ -61,6 +63,7 @@ export class LiveKitVoice implements Voice {
     ])
     const after = await this.#list(room)
     if (after.some((p) => !isPresent(p.id) || mayNotSpeak(p))) throw new Error('The voice room still has an open microphone')
+    return audible
   }
 
   async close(room: string): Promise<void> {
@@ -69,7 +72,7 @@ export class LiveKitVoice implements Voice {
 
   async #list(room: string): Promise<Listed[]> {
     const people = await unlessMissing(this.#rooms.listParticipants(room), [])
-    return people.map((p) => ({ id: p.identity, canPublish: p.permission?.canPublish ?? false }))
+    return people.map((p) => ({ id: p.identity, canPublish: p.permission?.canPublish ?? false, hasTrack: p.tracks.length > 0 }))
   }
 
   async #remove(room: string, voiceId: string): Promise<void> {
@@ -81,6 +84,7 @@ export class LiveKitVoice implements Voice {
 interface Listed {
   id: string
   canPublish: boolean
+  hasTrack: boolean
 }
 
 /** A room or a person that is already gone needs nothing more done to it. */
@@ -88,7 +92,8 @@ async function unlessMissing<T>(request: Promise<T>, otherwise: T): Promise<T> {
   try {
     return await request
   } catch (error) {
-    if ((error as { status?: number }).status === 404) return otherwise
+    // Only the service's own word counts. A proxy's 404 page says nothing about who is speaking.
+    if ((error as { code?: string }).code === 'not_found') return otherwise
     throw error
   }
 }

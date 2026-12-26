@@ -77,7 +77,14 @@ async function person(name: string, index: number): Promise<Page> {
   assert.ok(context)
   await context.addInitScript(() => {
     const peers: RTCPeerConnection[] = []
-    Object.assign(window, { peers })
+    const sockets: WebSocket[] = []
+    Object.assign(window, { peers, sockets })
+    window.WebSocket = class extends WebSocket {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (String(url).includes('/ws/')) sockets.push(this)
+      }
+    }
     window.RTCPeerConnection = class extends RTCPeerConnection {
       constructor(config?: RTCConfiguration) {
         super(config)
@@ -177,6 +184,10 @@ try {
   await says(niran, 'Everyone can hear you.')
   await niran.waitForTimeout(began + DURATIONS.practice.circle + 4_000 - Date.now())
   assert.equal(await niran.getByText('Time for bed').count(), 0)
+  // The connection breaks at the very moment they let go. The circle must still get the microphone back.
+  await niran.evaluate(() => {
+    for (const socket of (window as unknown as { sockets: WebSocket[] }).sockets) socket.close()
+  })
   await putDown(niran).click()
   await says(niran, 'Time for bed')
   await says(ana, 'Time for bed')

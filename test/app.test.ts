@@ -29,7 +29,7 @@ const book = (body: unknown) =>
 
 function connect(key: string, headers = {}) {
   const ws = new WebSocket(`ws://${base}/ws/${circleId}`, { headers })
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', key })))
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', key, tab: 'tab-1', returning: false })))
   return ws
 }
 const firstMessage = (ws: WebSocket) =>

@@ -10,6 +10,7 @@ import {
   type RoomError,
   type ServerMessage,
 } from '../shared/protocol.ts'
+import { newId } from './device.ts'
 import type { Session } from './storage.ts'
 
 export interface RoomState {
@@ -89,6 +90,7 @@ const SILENT_MS = 12_000
 export function useRoom(session: Session | null) {
   const [model, dispatch] = useReducer(reduce, initial)
   const [attempt, setAttempt] = useState(0)
+  const tab = useRef('')
   const socket = useRef<WebSocket | null>(null)
   const offset = useRef(0)
 
@@ -99,6 +101,9 @@ export function useRoom(session: Session | null) {
     let stopped = false
     let retry: ReturnType<typeof setTimeout>
     let failures = 0
+    // Opening the page, or pressing "Continue here", is a choice. A reconnection is not.
+    let returning = false
+    tab.current = newId()
 
     const connect = () => {
       const url = new URL(`/ws/${session.circleId}`, location.href)
@@ -114,7 +119,9 @@ export function useRoom(session: Session | null) {
       }, PING_MS)
 
       ws.onopen = () => {
-        ws.send(JSON.stringify({ type: 'join', key: session.key } satisfies ClientMessage))
+        ws.send(
+          JSON.stringify({ type: 'join', key: session.key, tab: tab.current, returning } satisfies ClientMessage),
+        )
         ping()
       }
       ws.onmessage = (event) => {
@@ -122,6 +129,7 @@ export function useRoom(session: Session | null) {
         lastAnswer = Date.now()
         if (message.type === 'state') {
           failures = 0
+          returning = true
           offset.current = message.now - Date.now()
         }
         if (message.type === 'pong') {

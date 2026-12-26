@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { afterEach, test } from 'node:test'
 import { type Connection, Room } from '../src/server/room.ts'
 import { Store } from '../src/server/store.ts'
-import type { Voice } from '../src/server/voice.ts'
+import { LiveKitVoice, type Voice } from '../src/server/voice.ts'
 import type { MicState, ServerMessage } from '../src/shared/protocol.ts'
 
 const MIN = 60_000
@@ -29,6 +31,7 @@ class FakeVoice implements Voice {
   async reconcile(_room: string, holder: string | null, isPresent: (id: string) => boolean) {
     await this.#answer()
     for (const id of this.speakers) if (id !== holder || !isPresent(id)) this.speakers.delete(id)
+    return holder !== null && this.speakers.has(holder)
   }
   async close() {}
   async #answer() {
@@ -143,6 +146,27 @@ test('a microphone that never opens, or whose owner disappears, comes back', asy
   assert.equal(voice.speakers.size, 0)
 })
 
+test('a speaker whose voice connection broke does not keep the microphone', async () => {
+  const { room, voice, ana, bo, pass } = await setup()
+  room.handle(ana.id, { type: 'takeMic' })
+  await settled()
+  room.handle(ana.id, { type: 'micOpen' })
+  voice.speakers.clear()
+  await pass(6, ana, bo)
+  assert.equal(bo.tab.mic?.status, 'free')
+})
+
+test('letting go works even after too many messages', async () => {
+  const { room, ana, bo } = await setup()
+  room.handle(ana.id, { type: 'takeMic' })
+  await settled()
+  for (let i = 0; i < 40; i++) room.handle(ana.id, { type: 'heard', momentId: 'none' })
+  assert.equal(ana.tab.error, 'slow-down')
+  room.handle(ana.id, { type: 'releaseMic' })
+  await settled()
+  assert.equal(bo.tab.mic?.status, 'free')
+})
+
 test('saying good night puts the microphone down', async () => {
   const { room, voice, ana, bo } = await setup()
   room.handle(ana.id, { type: 'takeMic' })
@@ -208,4 +232,20 @@ test('a restart takes the microphone from whoever held it and forgets their extr
   assert.equal(tab.mic?.status, 'free')
   assert.equal(voice.speakers.size, 0)
   assert.equal(restarted.info.farewellAt, planned)
+})
+
+test('only the voice service itself can say that a room is empty', async () => {
+  let body = ''
+  let type = ''
+  const server = createServer((_, response) => response.writeHead(404, { 'content-type': type }).end(body))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const voice = new LiveKitVoice(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`, 'key', 'secret'.repeat(8))
+  try {
+    ;[body, type] = ['<h1>Not found</h1>', 'text/html']
+    await assert.rejects(voice.reconcile('room', null, () => false))
+    ;[body, type] = [JSON.stringify({ code: 'not_found', msg: 'no such room' }), 'application/json']
+    assert.equal(await voice.reconcile('room', null, () => false), false)
+  } finally {
+    server.close()
+  }
 })

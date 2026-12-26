@@ -24,7 +24,7 @@ export interface CircleInfo extends Timing {
 
 export interface Person {
   id: string
-  /** How the voice service knows this person. */
+  /** How the voice service knows this person. Like the name, it is empty for those outside the circle. */
   voiceId: string
   name: string
   lit: boolean
@@ -54,7 +54,8 @@ export interface Me {
 }
 
 export type ClientMessage =
-  | { type: 'join'; key: string }
+  /** The tab says whether it was opened on purpose or is only coming back after a lost connection. */
+  | { type: 'join'; key: string; tab: string; returning: boolean }
   | { type: 'light' }
   /** The id is made by the sender, so a moment sent again after a lost connection counts once. */
   | { type: 'moment'; id: string; text: string }

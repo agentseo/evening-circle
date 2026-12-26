@@ -32,6 +32,8 @@ interface Member {
   lastSeen: number
   /** Did they become calmer? Kept only until the circle ends, and only if they agreed. */
   calmer: boolean | null
+  /** The browser tab they are in, so that an old tab waking up cannot push out a newer one. */
+  tab: string | null
 }
 
 /** In the circle right now. What people say is shared only with them. */
@@ -111,10 +113,15 @@ export class Room {
     this.#broadcastPeople()
   }
 
-  /** Attaches a connection to a booked person. A second tab replaces the first. */
-  join(personId: string, connection: Connection): boolean {
+  /** Attaches a connection to a booked person. A tab opened on purpose replaces the one before it. */
+  join(personId: string, connection: Connection, tab: string | null = null, returning = false): boolean {
     const member = this.#members.get(personId)
     if (!member || this.phase === 'closed') return false
+    if (returning && member.tab !== null && member.tab !== tab) {
+      connection.close(CLOSE.replaced)
+      return true
+    }
+    member.tab = tab
     member.connection?.close(CLOSE.replaced)
     member.connection = connection
     member.lastSeen = this.#now()
@@ -130,15 +137,18 @@ export class Room {
     this.#broadcastPeople()
   }
 
-  handle(personId: string, message: Exclude<ClientMessage, { type: 'join' }>): void {
+  handle(personId: string, message: Exclude<ClientMessage, { type: 'join' }>, from?: Connection): void {
     const member = this.#members.get(personId)
-    if (!member?.connection) return
+    if (!member?.connection || (from && from !== member.connection)) return
     const now = this.#now()
     member.lastSeen = now
     if (message.type === 'ping') {
       member.connection.send({ type: 'pong', t: message.t, now })
       return
     }
+    // Letting go must always work, however busy the connection has been.
+    if (message.type === 'releaseMic') return this.#mic?.release(personId)
+    if (message.type === 'goodnight') return this.#goodNight(member)
     member.recent = member.recent.filter((at) => now - at < RATE.windowMs)
     if (member.recent.length >= RATE.messages) return this.#refuse(member, 'slow-down')
     member.recent.push(now)
@@ -154,14 +164,10 @@ export class Room {
         return this.#takeMic(member)
       case 'micOpen':
         return this.#mic?.opened(personId)
-      case 'releaseMic':
-        return this.#mic?.release(personId)
       case 'marks':
         if (this.phase === 'farewell' && present(member))
           member.calmer = message.marks && message.marks.after > message.marks.before
         return
-      case 'goodnight':
-        return this.#goodNight(member)
     }
   }
 
@@ -214,6 +220,7 @@ export class Room {
       recent: [],
       lastSeen: 0,
       calmer: null,
+      tab: null,
     })
   }
 
@@ -347,7 +354,7 @@ export class Room {
       now: this.#now(),
       circle: this.info,
       me: this.#me(member),
-      people: this.#people(),
+      people: this.#people(member),
       moments: present(member) ? this.#moments : [],
       mic: this.#mic?.state ?? null,
     })
@@ -357,21 +364,28 @@ export class Room {
     return { id: booking.personId, onTime: booking.onTime, momentsLeft }
   }
 
-  #people(): Person[] {
+  /** Names are for those in the circle. Whoever is still at the door sees only the lamps. */
+  #people(viewer: Member): Person[] {
+    const inside = present(viewer)
     return [...this.#members.values()]
       .filter(({ booking, connection }) => booking.lit || connection)
-      .map(({ booking, connection }) => ({
-        id: booking.personId,
-        voiceId: booking.voiceId,
-        name: booking.name,
-        lit: booking.lit,
-        out: booking.out,
-        online: connection !== null,
-      }))
+      .map((member) => {
+        const { booking, connection } = member
+        const known = inside || member === viewer
+        return {
+          id: booking.personId,
+          voiceId: known ? booking.voiceId : '',
+          name: known ? booking.name : '',
+          lit: booking.lit,
+          out: booking.out,
+          online: connection !== null,
+        }
+      })
   }
 
   #broadcastPeople(): void {
-    this.#broadcast({ type: 'people', people: this.#people() })
+    for (const member of this.#members.values())
+      member.connection?.send({ type: 'people', people: this.#people(member) })
   }
 
   #broadcast(message: ServerMessage): void {

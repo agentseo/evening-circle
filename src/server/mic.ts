@@ -112,14 +112,21 @@ export class Mic {
     const voiceIds = this.#o.present()
     const holder = this.#holderId === null ? null : (voiceIds.get(this.#holderId) ?? null)
     const here = new Set(voiceIds.values())
+    const wasOpen = this.#open
     let confirmed = true
+    let audible = true
     try {
-      await this.#o.voice.reconcile(this.#o.room, holder, (id) => here.has(id))
+      audible = await this.#o.voice.reconcile(this.#o.room, holder, (id) => here.has(id))
     } catch (error) {
       confirmed = false
       if (this.#status !== 'off') console.error('The voice service failed:', error)
     }
-    if (this.#turn !== turn || this.#status === 'held') return
+    if (this.#turn !== turn) return
+    if (this.#holderId !== null) {
+      // Their browser still answers us, but their voice is gone from the room.
+      if (wasOpen && !audible) this.release(this.#holderId)
+      return
+    }
     const status = confirmed ? 'free' : 'off'
     if (status === this.#status) return
     this.#status = status
