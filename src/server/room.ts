@@ -146,7 +146,7 @@ export class Room {
     return place ? (place.out ? 'left' : 'going') : null
   }
 
-  /** Tells those who aren't here yet that it starts soon: each time once, even after a restart. */
+  /** Tells those who haven't lit their lamp, an open tab may be long forgotten, that it starts soon: each time once, even after a restart. */
   remind(): void {
     const { startsAt, kind } = this.#circle
     if (startsAt === null || kind !== 'evening') return
@@ -157,8 +157,8 @@ export class Room {
     if (before === undefined || left <= 0 || !this.#store.markReminded(this.id, due)) return
     // The circle was made, or the server woke up, long after this moment: "in an hour" would no longer be true.
     if (before - left > REMINDER_LATE_MS) return
-    const away = [...this.#members.values()].flatMap(({ booking, connection }) =>
-      booking.accountId !== null && !booking.lit && !connection ? [booking.accountId] : [],
+    const away = [...this.#members.values()].flatMap(({ booking }) =>
+      booking.accountId !== null && !booking.lit ? [booking.accountId] : [],
     )
     if (away.length > 0) this.#people?.remind(away, { circleId: this.id, minutes: before / 60_000 })
   }

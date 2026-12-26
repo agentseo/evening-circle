@@ -60,7 +60,7 @@ export function useNav() {
   const step = useRef<Step>(ROOT)
   const held = useRef(false)
   /** The browser steps back in its own time. Until then this is where it is going, and everything else waits. */
-  const next = useRef<Place | null>(null)
+  const next = useRef<Place | 'back' | null>(null)
   const waiting = useRef<(() => void)[]>([])
   const backAt = useRef(0)
 
@@ -79,9 +79,10 @@ export function useNav() {
   )
 
   const arrive = useCallback(
-    (place: Place) => {
+    (to: Place | 'back') => {
       next.current = null
-      keep({ ...step.current, place }, 'replace')
+      if (to === 'back') setPlace(step.current.place)
+      else keep({ ...step.current, place: to }, 'replace')
       while (!next.current && waiting.current.length > 0) waiting.current.shift()?.()
     },
     [keep],
@@ -130,7 +131,11 @@ export function useNav() {
         next.current = target
         history.go(depth - step.current.depth)
         // Should the browser never answer, the app must not stand still.
-        setTimeout(() => next.current === target && arrive(target), 1_000)
+        setTimeout(() => {
+          if (next.current !== target) return
+          step.current = { ...step.current, depth }
+          arrive(target)
+        }, 1_000)
       } else keep({ ...step.current, place: to }, 'replace')
     },
     [keep, arrive],
@@ -155,9 +160,12 @@ export function useNav() {
     back: useCallback(() => {
       // A second tap on the same arrow must not go one step further.
       if (next.current || step.current.depth === 0 || Date.now() - backAt.current < 400) return
-      backAt.current = Date.now()
+      const at = Date.now()
+      backAt.current = at
+      next.current = 'back'
       history.back()
-    }, []),
+      setTimeout(() => backAt.current === at && next.current === 'back' && arrive('back'), 1_000)
+    }, [arrive]),
     /** While the lamp is lit, "back" stays in the room. */
     hold: useCallback(
       (on: boolean) => {

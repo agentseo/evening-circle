@@ -7,6 +7,7 @@ interface Plugins {
   LocalNotifications?: {
     requestPermissions(): Promise<{ display: string }>
     checkExactNotificationSetting(): Promise<{ exact_alarm: string }>
+    getPending(): Promise<{ notifications: { id: number }[] }>
     cancel(options: { notifications: { id: number }[] }): Promise<void>
     schedule(options: { notifications: Notice[] }): Promise<unknown>
   }
@@ -33,8 +34,12 @@ interface Capacitor {
 const capacitor = () => (globalThis as { Capacitor?: Capacitor }).Capacitor
 const plugins = () => (isApp() ? capacitor()?.Plugins : undefined)
 
-/** One reminder for each time: asking twice doesn't ring twice. */
-const reminderId = (at: number) => Math.floor(at / 60_000)
+/** Always the same number for the same reminder: asking twice doesn't ring twice. Android takes 31 bits. */
+function reminderId(circleId: string, before: number): number {
+  let hash = 0
+  for (const letter of `${circleId}:${before}`) hash = (Math.imul(hash, 31) + letter.charCodeAt(0)) | 0
+  return (hash & 0x7fffffff) || 1
+}
 
 /** True inside the Android app. Everything below does nothing and answers false in a browser. */
 export function isApp(): boolean {
@@ -42,7 +47,7 @@ export function isApp(): boolean {
 }
 
 /** Plans the reminders of a circle that are still ahead. False if they were refused. */
-export async function remindBefore(startsAt: number): Promise<boolean> {
+export async function remindBefore(circleId: string, startsAt: number): Promise<boolean> {
   const notifications = plugins()?.LocalNotifications
   if (!notifications) return false
   try {
@@ -50,11 +55,11 @@ export async function remindBefore(startsAt: number): Promise<boolean> {
     // Asking for an exact alarm without the right to one would throw the person into system settings.
     const exact = (await notifications.checkExactNotificationSetting()).exact_alarm === 'granted'
     const ahead = REMINDERS.map((before) => ({ before, at: startsAt - before })).filter(({ at }) => at > Date.now())
-    await forgetReminders(startsAt)
+    await forgetReminders(circleId)
     if (ahead.length === 0) return true
     await notifications.schedule({
       notifications: ahead.map(({ before, at }) => ({
-        id: reminderId(at),
+        id: reminderId(circleId, before),
         title: 'Evening Circle',
         body: words.booked.reminder(before / 60_000),
         schedule: { at: new Date(at), allowWhileIdle: true },
@@ -68,9 +73,20 @@ export async function remindBefore(startsAt: number): Promise<boolean> {
 }
 
 /** The place was given up, so nothing should ring. */
-export async function forgetReminders(startsAt: number): Promise<void> {
+export async function forgetReminders(circleId: string): Promise<void> {
   try {
-    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(startsAt - before) })) })
+    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(circleId, before) })) })
+  } catch {
+    // At worst it rings once.
+  }
+}
+
+/** Whoever left this phone has no circles on it. */
+export async function forgetAllReminders(): Promise<void> {
+  const reminders = plugins()?.LocalNotifications
+  try {
+    const { notifications = [] } = (await reminders?.getPending()) ?? {}
+    if (notifications.length > 0) await reminders?.cancel({ notifications: notifications.map(({ id }) => ({ id })) })
   } catch {
     // At worst it rings once.
   }

@@ -31,20 +31,22 @@ interface Notice {
 }
 
 interface Model {
+  /** Whose state this is. */
+  circleId: string | null
   room: RoomState | null
   online: boolean
   end: RoomEnd | null
   notice: Notice | null
 }
 
-type Action = ServerMessage | { type: 'offline' } | { type: 'end'; end: RoomEnd } | { type: 'reset' }
+type Action = ServerMessage | { type: 'offline' } | { type: 'end'; end: RoomEnd } | { type: 'reset'; circleId: string | null }
 
-const initial: Model = { room: null, online: false, end: null, notice: null }
+const initial: Model = { circleId: null, room: null, online: false, end: null, notice: null }
 
 function reduce(model: Model, action: Action): Model {
   switch (action.type) {
     case 'reset':
-      return initial
+      return { ...initial, circleId: action.circleId }
     case 'offline':
       return { ...model, online: false }
     case 'end':
@@ -100,7 +102,7 @@ export function useRoom(session: Session | null) {
   const offset = useRef(0)
 
   useEffect(() => {
-    dispatch({ type: 'reset' })
+    dispatch({ type: 'reset', circleId: session?.circleId ?? null })
     if (!session) return
     /** Set when we leave, or when the server says there is nothing to come back to. */
     let stopped = false
@@ -195,5 +197,7 @@ export function useRoom(session: Session | null) {
   const now = useCallback(() => Date.now() + offset.current, [])
   const reconnect = useCallback(() => setAttempt((n) => n + 1), [])
 
-  return { ...model, send, now, reconnect }
+  // Right after a change of rooms the model still tells of the one before.
+  const current = model.circleId === (session?.circleId ?? null) ? model : initial
+  return { ...current, send, now, reconnect }
 }

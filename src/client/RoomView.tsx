@@ -170,7 +170,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 : words.booked.startsIn(duration(untilStart))}
             </p>
             {isApp() && startsAt !== null ? (
-              <Reminder startsAt={startsAt} />
+              <Reminder circleId={room.circle.id} startsAt={startsAt} />
             ) : (
               <>
                 <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
@@ -521,9 +521,9 @@ function PersonSheet(props: SheetProps) {
 }
 
 /** In the app the phone itself reminds, without being asked to. */
-function Reminder({ startsAt }: { startsAt: number }) {
+function Reminder({ circleId, startsAt }: { circleId: string; startsAt: number }) {
   const [set, setSet] = useState<boolean | null>(null)
-  const ask = useCallback(() => void remindBefore(startsAt).then(setSet), [startsAt])
+  const ask = useCallback(() => void remindBefore(circleId, startsAt).then(setSet), [circleId, startsAt])
   useEffect(ask, [ask])
   return (
     <>

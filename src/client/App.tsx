@@ -15,7 +15,7 @@ import { Removed, Replaced, RoomView } from './RoomView.tsx'
 import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
-import { forgetReminders } from './native.ts'
+import { forgetAllReminders, forgetReminders } from './native.ts'
 import { rememberCircle, useNav } from './nav.ts'
 import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
@@ -57,8 +57,9 @@ export function App() {
     if (room.end !== 'removed') return
     setRemoved(true)
     home()
+    if (session) void forgetReminders(session.circleId)
     enter(null)
-  }, [room.end, enter, home])
+  }, [room.end, session, enter, home])
 
   const circle = room.room?.circle
   const left = room.room?.people.find((p) => p.id === room.room?.me.id)?.out ?? false
@@ -95,6 +96,7 @@ export function App() {
     async (force: boolean) => {
       const result = await leaveDiary(signOut, force)
       if (result !== 'done') return result
+      void forgetAllReminders()
       enter(null)
       home()
       return result
@@ -105,6 +107,7 @@ export function App() {
     () =>
       deleteAccount(() => {
         dropDiary()
+        void forgetAllReminders()
         enter(null)
         home()
       }),
@@ -270,7 +273,7 @@ export function App() {
           onAll={() => open({ tab, list: true })}
           onCancel={async () => {
             if (!(await cancelBooking(session.key))) return
-            if (circle?.startsAt) void forgetReminders(circle.startsAt)
+            void forgetReminders(session.circleId)
             enter(null)
           }}
         />
