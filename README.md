@@ -68,7 +68,7 @@ environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `CIRCLE_AT` | When the evening circle starts, with a time zone: `2026-12-26T23:00:00+07:00` |
+| `CIRCLE_AT` | When the evening circle starts, with a time zone: `23:00+07:00` for every day, `2026-12-26T23:00:00+07:00` for one evening |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Turn on voice. All three, or none |
 | `MAIL_HOST`, `MAIL_USER`, `MAIL_PASSWORD`, `OWNER_EMAIL` | Turn on sign-in: a mail server on port 465, the sender's address and password, and the address of the circle's owner. All four, or none |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional: "Continue with Google". The redirect address to register there is `PUBLIC_URL` + `/api/auth/callback/google` |

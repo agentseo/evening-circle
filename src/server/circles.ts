@@ -7,11 +7,14 @@ import type { Voice } from './voice.ts'
 const KEEP_NAMES_MS = 60 * 60 * 1000
 /** Anyone can open a practice for one without an account, so there has to be an end to them. */
 const SOLO_ROOMS = 100
+const DAY = 24 * 60 * 60 * 1000
 
 /** Keeps the rooms: evening circles, official and made by people, a shared practice when none is planned, and practices for one. */
 export class Circles {
   #store: Store
   #eveningAt: number | null
+  /** The evening circle is held at this time every day, not once. */
+  #daily: boolean
   #now: () => number
   #voice: Voice | null
   #people: People | null
@@ -24,15 +27,16 @@ export class Circles {
     now: () => number = Date.now,
     voice: Voice | null = null,
     people: People | null = null,
+    daily = false,
   ) {
     this.#store = store
     this.#eveningAt = eveningAt
     this.#now = now
     this.#voice = voice
     this.#people = people
-    const official = eveningAt === null ? null : (store.eveningAt(eveningAt) ?? store.createCircle('evening', eveningAt, now()))
-    if (official) store.makeOfficial(official.id)
+    this.#daily = daily
     for (const circle of store.openCircles()) this.#open(circle)
+    if (eveningAt !== null) this.#hold(daily ? this.#upcoming(eveningAt) : eveningAt)
     this.sweep()
     this.#sweeper = setInterval(() => {
       try {
@@ -40,6 +44,7 @@ export class Circles {
       } catch (error) {
         console.error('Old names could not be deleted yet:', error)
       }
+      this.plan()
       this.remind()
     }, 60_000)
     this.#sweeper.unref()
@@ -102,6 +107,8 @@ export class Circles {
           this.#joinable(id) && info.kind === 'evening' && info.open && info.startsAt !== null && Math.abs(info.startsAt - startsAt) < OWN.apart,
       )
       if (near) return { error: 'taken', circleId: near.id }
+      const daily = this.#dailyNear(startsAt)
+      if (daily !== null) return { error: 'taken', circleId: this.#hold(daily) }
     }
     if (rooms.filter((room) => room.madeBy(accountId)).length >= LIMITS.own) return { error: 'enough' }
     const room = this.#open(this.#store.createCircle('evening', startsAt, this.#now(), { open, madeBy: accountId }))
@@ -132,6 +139,39 @@ export class Circles {
 
   roleChanged(accountId: string): void {
     for (const room of this.#rooms.values()) room.roleChanged(accountId)
+  }
+
+  /** Runs every minute. As soon as today's circle has begun, there is a place to be had in tomorrow's. */
+  plan(): void {
+    if (this.#eveningAt === null || !this.#daily) return
+    try {
+      this.#hold(this.#upcoming(this.#eveningAt))
+    } catch (error) {
+      console.error('The next evening could not be planned yet:', error)
+    }
+  }
+
+  /** The first moment after now at this time of day. */
+  #upcoming(at: number): number {
+    return at + (Math.floor((this.#now() - at) / DAY) + 1) * DAY
+  }
+
+  /** The daily circle, planned or not yet, that an open one at this time would take people from. */
+  #dailyNear(startsAt: number): number | null {
+    if (this.#eveningAt === null || !this.#daily) return null
+    const at = this.#eveningAt + Math.round((startsAt - this.#eveningAt) / DAY) * DAY
+    return at > this.#now() && Math.abs(at - startsAt) < OWN.apart ? at : null
+  }
+
+  /** Makes sure that the official circle is held at this time. An open one somebody made for it becomes the official one. */
+  #hold(at: number): string {
+    const known = this.#store.eveningAt(at)
+    if (!known) return this.#open(this.#store.createCircle('evening', at, this.#now())).id
+    if (known.made) {
+      this.#store.makeOfficial(known.id)
+      this.#rooms.get(known.id)?.makeOfficial()
+    }
+    return known.id
   }
 
   /** Runs every minute. */

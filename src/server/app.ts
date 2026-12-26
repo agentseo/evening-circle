@@ -38,6 +38,8 @@ const ADDRESS = { type: 'string', maxLength: 254, pattern: '^\\s*[^\\s@]+@[^\\s@
 export interface AppOptions {
   store: Store
   eveningAt: number | null
+  /** Held every day at the time of `eveningAt`, not once. */
+  daily?: boolean
   /** Without it the circle runs on written moments alone. */
   voice?: Voice | null
   /** Without it nobody can sign in, and only a practice for one is open. */
@@ -48,10 +50,10 @@ export interface AppOptions {
 }
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
-  const { store, eveningAt, voice = null, accounts = null, publicUrl = null, now = Date.now } = options
+  const { store, eveningAt, daily = false, voice = null, accounts = null, publicUrl = null, now = Date.now } = options
   // Request logs would carry room ids and timing of real people, so only failures are reported.
   const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
-  const circles = new Circles(store, eveningAt, now, voice, accounts)
+  const circles = new Circles(store, eveningAt, now, voice, accounts, daily)
   const allowBooking = limiter(BOOKINGS_PER_ADDRESS, now)
   const allowCodeFrom = limiter(CODES_PER_ADDRESS, now)
   const allowCodeTo = limiter(CODES_PER_PERSON, now)

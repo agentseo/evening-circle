@@ -5,7 +5,7 @@
 set -eu
 host=${1:?ssh host}
 dir=${2:?directory on the server}
-at=${3:?for example 2026-12-26T23:00:00+07:00, or practice}
+at=${3:?for example 23:00+07:00 for every day, 2026-12-26T23:00:00+07:00 for one evening, or practice}
 case $dir in *[!A-Za-z0-9/._-]*) echo "The directory may contain only letters, digits and / . _ -" >&2; exit 1 ;; esac
 [ "$at" = practice ] && at=
 

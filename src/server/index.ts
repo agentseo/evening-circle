@@ -23,7 +23,7 @@ const accounts = await Accounts.open({
 
 const app = await createApp({
   store: new Store(join(dataDir, 'circle.db')),
-  eveningAt: eveningAt(process.env.CIRCLE_AT),
+  ...evening(process.env.CIRCLE_AT),
   voice: voice(),
   accounts,
   publicUrl,
@@ -74,12 +74,13 @@ function voice(): Voice | null {
   return null
 }
 
-/** CIRCLE_AT is an ISO time with an offset, for example 2026-12-26T23:00:00+07:00. */
-function eveningAt(value: string | undefined): number | null {
-  if (!value) return null
-  const at = Date.parse(value)
+/** CIRCLE_AT is a time with an offset: 23:00+07:00 for every day, 2026-12-26T23:00:00+07:00 for one evening. */
+function evening(value: string | undefined): { eveningAt: number | null; daily: boolean } {
+  if (!value) return { eveningAt: null, daily: false }
+  const daily = /^\d\d:\d\d(?:Z|[+-]\d\d:\d\d)$/.test(value)
+  const at = Date.parse(daily ? `2026-01-01T${value}` : value)
   if (Number.isNaN(at) || !/(?:Z|[+-]\d\d:\d\d)$/.test(value)) {
-    throw new Error(`CIRCLE_AT must be an ISO time with an offset, got "${value}"`)
+    throw new Error(`CIRCLE_AT must be a time with an offset, such as 23:00+07:00 or 2026-12-26T23:00:00+07:00, got "${value}"`)
   }
-  return at
+  return { eveningAt: at, daily }
 }

@@ -222,3 +222,70 @@ test('a reminder is a letter with a link into the circle', async () => {
   assert.deepEqual([letter?.to, letter?.subject], ['sun@example.org', 'Your circle starts in an hour'])
   assert.match(letter?.text ?? '', /https:\/\/circle\.example\/#c=abc/)
 })
+
+test('a daily evening: tomorrow opens when today begins, once, also after a restart', async () => {
+  const { Circles } = await import('../src/server/circles.ts')
+  const DAY = 24 * 60 * MIN
+  const clock = { now: Math.ceil(Date.now() / STEP) * STEP }
+  const store = new Store(':memory:')
+  // Named by a day long gone, as the server does.
+  const today = clock.now + 60 * MIN
+  const start = () => {
+    const circles = new Circles(store, today - 100 * DAY, () => clock.now, null, null, true)
+    cleanups.push(() => circles.dispose())
+    return circles
+  }
+  const times = () => circles.list(null).map((c) => c.startsAt)
+  let circles = start()
+  const first = circles.next()
+  assert.deepEqual(times(), [today])
+  first?.book('Ana', 'ana')
+  clock.now = today - 1
+  circles.plan()
+  assert.deepEqual(times(), [today])
+
+  clock.now = today
+  circles.plan()
+  circles.plan()
+  assert.deepEqual(times(), [today, today + DAY])
+  assert.equal(circles.next()?.id, first?.id)
+  circles = start()
+  assert.deepEqual(times(), [today, today + DAY])
+  assert.equal(circles.next()?.info.booked, 1)
+
+  // Said good night: the next one to join is tomorrow's.
+  clock.now = today + 40 * MIN
+  circles = start()
+  assert.deepEqual(times(), [today + DAY])
+  assert.equal(circles.next()?.info.booked, 0)
+})
+
+test('nobody makes an open circle against a daily evening, not even days ahead', async () => {
+  const { Circles } = await import('../src/server/circles.ts')
+  const DAY = 24 * 60 * MIN
+  const clock = { now: Math.ceil(Date.now() / STEP) * STEP }
+  const store = new Store(':memory:')
+  const today = clock.now + 60 * MIN
+  // Made while the evening was not yet a daily one.
+  const once = new Circles(store, today, () => clock.now)
+  const early = once.make('ana', 'Ana', today + DAY, true)
+  assert.ok('key' in early)
+  once.dispose()
+
+  const circles = new Circles(store, today, () => clock.now, null, null, true)
+  cleanups.push(() => circles.dispose())
+  const near = circles.make('mika', 'Mika', today + 3 * DAY - 10 * MIN, true)
+  assert.ok('error' in near && near.error === 'taken')
+  assert.equal(circles.get(near.circleId)?.info.startsAt, today + 3 * DAY)
+  assert.ok('key' in circles.make('mika', 'Mika', today + 3 * DAY - 30 * MIN, true))
+  assert.ok('key' in circles.make('mika', 'Mika', today + 3 * DAY, false))
+
+  // The day comes, and hers becomes the official one: it stays when she leaves.
+  clock.now = today + MIN
+  circles.plan()
+  const room = circles.get(early.circleId)
+  assert.equal(room?.madeBy('ana'), false)
+  room?.forgetAccount('ana')
+  assert.equal(circles.get(early.circleId)?.info.booked, 0)
+  assert.equal(circles.list(null).filter((c) => c.startsAt === today + DAY).length, 1)
+})

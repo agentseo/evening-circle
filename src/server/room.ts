@@ -163,6 +163,11 @@ export class Room {
     if (away.length > 0) this.#people?.remind(away, { circleId: this.id, minutes: before / 60_000 })
   }
 
+  /** Held from now on whoever cancels. */
+  makeOfficial(): void {
+    this.#circle = { ...this.#circle, made: false, madeBy: null }
+  }
+
   /** Who invites to a private circle: the name its maker goes by there. */
   get inviter(): string | null {
     const { open, madeBy } = this.#circle
