@@ -123,6 +123,21 @@ test('two devices converge', async () => {
   assert.deepEqual(entries(diaryRows(me)).map((e) => [e.id, e.taking]), [['a.me', 'From the laptop'], ['b.me', '']])
 })
 
+test('joining the same circle on a second device does not empty the entry', async () => {
+  const [me, phone, laptop] = [someone(), new Map(), new Map()]
+  await take(phone, me)
+  keepCircle(circle('a'), 'me', [])
+  updateEntry('a.me', { taking: 'From the phone' })
+  await syncDiary()
+  online = false
+  await take(laptop, me)
+  keepCircle(circle('a'), 'me', [])
+  online = true
+  await syncDiary()
+  assert.deepEqual(takings(diaryRows(me)), ['From the phone'])
+  assert.deepEqual(takings(stored(me)), ['From the phone'])
+})
+
 for (const [name, clock] of [['slow', -3 * 3_600_000], ['fast', 3 * 3_600_000]] as const) {
   test(`a ${name} clock does not keep devices apart`, async () => {
     const [me, odd, right] = [someone(), new Map(), new Map()]

@@ -154,7 +154,9 @@ export function keepCircle(circle: CircleInfo, meId: string, moments: Moment[]):
     const mine = moments.filter((m) => m.personId === meId && !entry.shared.some((s) => s.id === m.id))
     if (before && mine.length === 0) return null
     const shared = [...entry.shared, ...mine.map((m) => ({ id: m.id, text: m.text }))]
-    return [...rows.filter((r) => r !== row), { id, updatedAt: stamp(row), entry: { ...entry, shared } }]
+    // A new entry is as old as its circle, so it never replaces answers given on another device.
+    const updatedAt = row ? stamp(row) : Math.min(startsAt, stamp())
+    return [...rows.filter((r) => r !== row), { id, updatedAt, entry: { ...entry, shared } }]
   })
 }
 
