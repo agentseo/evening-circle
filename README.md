@@ -12,7 +12,8 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 ## An evening
 
 1. **Join.** Pick a name and agree to the rules: speak about yourself, don't interrupt, don't advise.
-   No account and nothing to install. Add the circle to your calendar and it reminds you 15 minutes before.
+   Sign in with a six-digit code sent by email. Add the circle to your calendar and it reminds you
+   15 minutes before. A short practice on your own needs no account.
 2. **Light your lamp.** Hold it for two seconds: "Your day is done."
 3. **Silence.** Two minutes, breathing with the light.
 4. **The circle.** One microphone lies in the middle. Whoever wants it takes it, for ten seconds or for
@@ -20,7 +21,17 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 5. **Good night.** Two short questions, brush your teeth, phone face down. The lamp goes out.
 6. **Morning.** Your diary already holds what you wrote in the evening. Add what stayed with you.
 
+Your lamp grows with every whole circle you sit through. It never shrinks if you miss an evening, there are
+no leaderboards, and speaking more earns nothing extra.
+
 [Why these steps: the research behind them, and its limits](docs/why.md)
+
+## Strangers, safely
+
+- Everyone signs in, so a person who was blocked can't come back under another name with the same email.
+- A host can turn off a microphone or remove someone from the circle.
+- Anyone can report a person. The owner of the circle reads every report and decides.
+- Deleting an account doesn't lift a block.
 
 ## What happens to your words
 
@@ -28,11 +39,15 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 |---|---|---|
 | Voice | Passes through LiveKit | We don't record it |
 | Written moments | Server memory | Until the circle ends |
-| Your name | Server database | Up to about an hour after the circle |
-| Your diary | Only your device | Until you delete it. The browser may clear it too, so you can download a copy |
-| "Before" and "after" answers | Your device | If you agree, the circle adds them to a count when it ends |
+| Your name in the circle | Server database | Up to about an hour after the circle. A report or a removal keeps the name with it |
+| Your email | Server database. Only you and the owner of the circle see it | Until you delete your account |
+| Circles, "I hear you", times you spoke | Server database: counts, not contents | Until you delete your account |
+| Your diary | Your account, and the devices where you are signed in | Until you delete it. Without an account it stays on your device |
+| "Before" and "after" answers | Your diary | If you agree, the circle adds them to a count when it ends |
+| Blocks, removals and reports | Server database | After you delete your account, a block stays, and so do removals and reports unless they were dismissed. They are kept without your email |
 
-The diary keeps your own written words only, never anyone else's.
+The diary keeps your own written words only, never anyone else's. It is not encrypted, so whoever runs the
+server could read it.
 
 ## Run it
 
@@ -44,13 +59,15 @@ npm run build
 npm start          # http://localhost:4300
 ```
 
-Without settings it runs three-minute practice circles, with written moments only. Settings are
+Without settings nobody can sign in, and only a three-minute practice for one is open. Settings are
 environment variables:
 
 | Variable | Meaning |
 |---|---|
 | `CIRCLE_AT` | When the evening circle starts, with a time zone: `2026-12-26T23:00:00+07:00` |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Turn on voice. All three, or none |
+| `MAIL_HOST`, `MAIL_USER`, `MAIL_PASSWORD`, `OWNER_EMAIL` | Turn on sign-in: a mail server on port 465, the sender's address and password, and the address of the circle's owner. All four, or none |
+| `PUBLIC_URL` | The address people open, such as `https://circle.example.org` |
 | `HOST`, `PORT`, `DATA_DIR` | Default to `127.0.0.1`, `4300` and `data` |
 
 Phones allow the microphone only over HTTPS.
@@ -74,7 +91,7 @@ keeping one shared microphone honest on unreliable phones:
 
 ```sh
 npx playwright install chromium
-npm test             # rules, room, microphone, diary
+npm test             # rules, room, microphone, accounts, diary
 npm run test:e2e     # three browsers go through a whole practice circle
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:voice   # two people pass the microphone
 ```
