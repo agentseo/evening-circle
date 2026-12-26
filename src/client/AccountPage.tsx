@@ -37,7 +37,7 @@ export function AccountPage({ account, onRead, onBack, onSignOut, onDelete }: Pr
       {words.you.role[account.role] && <p>{words.you.role[account.role]}</p>}
       {account.blocked && <p className="error">{words.you.blocked}</p>}
       <Growth tally={account.tally} />
-      <ClaimDiary accountId={account.id} />
+      <ClaimDiary diary={account.diary} />
       <button type="button" className="button" onClick={onRead}>
         {words.diary.open}
       </button>

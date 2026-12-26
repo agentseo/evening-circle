@@ -12,11 +12,12 @@ process.umask(0o077)
 const dataDir = process.env.DATA_DIR ?? 'data'
 mkdirSync(dataDir, { recursive: true })
 
+const publicUrl = process.env.PUBLIC_URL || null
 const accounts = await Accounts.open({
   path: join(dataDir, 'accounts.db'),
   secret: sessionSecret(join(dataDir, 'session-secret')),
   ...mail(),
-  publicUrl: process.env.PUBLIC_URL || null,
+  publicUrl,
 })
 
 const app = await createApp({
@@ -24,6 +25,7 @@ const app = await createApp({
   eveningAt: eveningAt(process.env.CIRCLE_AT),
   voice: voice(),
   accounts,
+  publicUrl,
 })
 
 const address = await app.listen({

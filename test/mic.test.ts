@@ -33,6 +33,13 @@ class FakeVoice implements Voice {
     for (const id of this.speakers) if (id !== holder || !isPresent(id)) this.speakers.delete(id)
     return holder !== null && this.speakers.has(holder)
   }
+  /** Whoever was put out for good, with every pass they held. */
+  expelled: string[] = []
+  async expel(_room: string, voiceId: string) {
+    await this.#answer()
+    this.speakers.delete(voiceId)
+    this.expelled.push(voiceId)
+  }
   async close() {}
   async #answer() {
     await new Promise(setImmediate)
@@ -310,4 +317,15 @@ test('a host takes the microphone back, or takes the speaker out of the circle',
   await settled()
   assert.deepEqual(listeners, [ana.id])
   assert.deepEqual([...voice.speakers], [ana.voiceId], 'and the speaker is not interrupted')
+})
+
+test('whoever is removed loses every pass they were given, even one they never used', async () => {
+  const { room, voice, enter } = await setup()
+  const ana = enter('Ana')
+  room.expel(ana.id)
+  assert.deepEqual(voice.expelled, [], 'without an account there is nobody to remove')
+  assert.ok(room.book('Bo', 'bo'))
+  room.expel('bo')
+  await settled()
+  assert.equal(voice.expelled.length, 1)
 })

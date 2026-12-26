@@ -93,8 +93,16 @@ export class Mic {
   }
 
   /** Someone has just left the circle: the voice service must hear about it now, not at the next tick. */
-  check(): void {
-    this.#enqueue(() => this.#reconcile())
+  expel(voiceId: string): void {
+    this.#enqueue(async () => {
+      try {
+        await this.#o.voice.expel(this.#o.room, voiceId)
+      } catch (error) {
+        // Whoever is still connected is found and put out by the checks that follow.
+        console.error('The voice service failed:', error)
+      }
+      await this.#reconcile()
+    })
   }
 
   /** Resolves when every request made so far has finished. */
@@ -140,7 +148,13 @@ export class Mic {
 
   #enqueue(work: () => Promise<void>): void {
     this.#queue = this.#queue.then(async () => {
-      if (!this.#disposed) await work()
+      if (this.#disposed) return
+      try {
+        await work()
+      } catch (error) {
+        // One failure must not stop everything that waits behind it.
+        console.error('The microphone failed:', error)
+      }
     })
   }
 }

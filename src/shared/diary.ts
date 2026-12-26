@@ -27,6 +27,8 @@ export interface Row {
 export const MAX_ROWS = 1_000
 
 export interface SyncRequest {
+  /** Whose rows these are. The cookie may already belong to someone else. */
+  diary: string
   rows: Row[]
 }
 export interface SyncResponse {

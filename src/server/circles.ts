@@ -32,7 +32,13 @@ export class Circles {
     for (const circle of store.openCircles()) this.#open(circle)
     if (eveningAt !== null && !store.eveningAt(eveningAt)) this.#open(store.createCircle('evening', eveningAt, now()))
     this.sweep()
-    this.#sweeper = setInterval(() => this.sweep(), 60_000)
+    this.#sweeper = setInterval(() => {
+      try {
+        this.sweep()
+      } catch (error) {
+        console.error('Old names could not be deleted yet:', error)
+      }
+    }, 60_000)
     this.#sweeper.unref()
   }
 

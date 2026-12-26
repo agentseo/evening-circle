@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
-import type { ApiError, MeResponse } from '../shared/account.ts'
+import { ACCOUNT_HEADER, type ApiError, type MeResponse } from '../shared/account.ts'
 import { type Account, type Accounts, cleanEmail } from './accounts.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import { Diaries, diaryRoutes } from './diaries.ts'
@@ -41,10 +41,13 @@ export interface AppOptions {
   voice?: Voice | null
   /** Without it nobody can sign in, and only a practice for one is open. */
   accounts?: Accounts | null
+  /** The address people open, when it is known. */
+  publicUrl?: string | null
   now?: () => number
 }
 
-export async function createApp({ store, eveningAt, voice = null, accounts = null, now = Date.now }: AppOptions): Promise<FastifyInstance> {
+export async function createApp(options: AppOptions): Promise<FastifyInstance> {
+  const { store, eveningAt, voice = null, accounts = null, publicUrl = null, now = Date.now } = options
   // Request logs would carry room ids and timing of real people, so only failures are reported.
   const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
   const circles = new Circles(store, eveningAt, now, voice, accounts)
@@ -54,8 +57,14 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
   const allowCode = limiter(CODES_IN_ALL, now)
   const allowTry = limiter(TRIES_PER_ADDRESS, now)
 
-  const who = async (request: FastifyRequest): Promise<Account | null> =>
-    (await accounts?.who(request.headers.cookie)) ?? null
+  const whoseCookie = async (cookie: string | undefined): Promise<Account | null> => (await accounts?.who(cookie)) ?? null
+  /** Null also for a page that was opened by one person and is asking with the cookie of the next. */
+  const who = async (request: FastifyRequest): Promise<Account | null> => {
+    const account = await whoseCookie(request.headers.cookie)
+    const meant = request.headers[ACCOUNT_HEADER]
+    return meant === undefined || meant === account?.id ? account : null
+  }
+  const sameOrigin = ourOwn(publicUrl)
   const refuse = (reply: FastifyReply, status: number, error: ApiError) => reply.code(status).send({ error })
   const isOut = ({ accountId, removed }: BookingRow) => removed || (accountId !== null && !!accounts?.isBlocked(accountId))
 
@@ -70,9 +79,10 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
 
     app.delete('/api/me', async (request, reply) => {
       const account = await who(request)
-      if (!account) return refuse(reply, 401, 'sign-in')
+      // There is no way back from this, so the page has to say whose account it means.
+      if (!account || request.headers[ACCOUNT_HEADER] === undefined) return refuse(reply, 401, 'sign-in')
       circles.forgetAccount(account.id)
-      diaries.forget(account.id)
+      if (account.diary) diaries.forget(account.diary)
       accounts.delete(account.id)
       return reply.code(204).send()
     })
@@ -87,7 +97,8 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
       async (request, reply) => {
         if (!accounts.canSignIn) return refuse(reply, 503, 'mail')
         const { email } = request.body
-        if (!allowCodeFrom(request.ip) || !allowCodeTo(cleanEmail(email)) || !allowCode('all')) {
+        // Asking too often for one address must not use up what everyone at the venue shares.
+        if (!allowCodeTo(cleanEmail(email)) || !allowCodeFrom(request.ip) || !allowCode('all')) {
           return refuse(reply, 429, 'slow-down')
         }
         const answer = await accounts.sendCode(email, originOf(request))
@@ -112,9 +123,13 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
       },
     )
 
-    app.post('/api/auth/sign-out', async (request, reply) =>
-      pass(reply, await accounts.signOut(request.headers.cookie ?? '', originOf(request))),
-    )
+    app.post('/api/auth/sign-out', async (request, reply) => {
+      const account = await whoseCookie(request.headers.cookie)
+      if (account && !(await who(request))) return refuse(reply, 401, 'sign-in')
+      const answer = await accounts.signOut(request.headers.cookie ?? '', originOf(request))
+      if (account) await closeSignedOut(account.id)
+      return pass(reply, answer)
+    })
 
     app.register(async (owner) => {
       // To everyone else this page does not exist.
@@ -208,14 +223,14 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
     if (isOut(booking)) return refuse(reply, 403, 'removed')
     const room = circles.get(booking.circleId)
     if (!room) return reply.code(410).send({ error: 'over' })
-    room.cancel(booking.personId)
-    return reply.code(204).send()
+    return room.cancel(booking.personId) ? reply.code(204).send() : refuse(reply, 409, 'not-now')
   })
 
   app.post<{ Params: { id: string } }>('/api/circles/:id/voice-token', async (request, reply) => {
     const booking = store.findBooking(bearer(request) ?? '')
     if (booking?.circleId !== request.params.id) return reply.code(404).send({ error: 'unknown' })
     if (isOut(booking)) return refuse(reply, 403, 'removed')
+    if (booking.accountId !== null && booking.accountId !== (await who(request))?.id) return refuse(reply, 401, 'sign-in')
     const voicePass = await circles.get(booking.circleId)?.voicePass(booking.personId)
     return voicePass ?? reply.code(409).send({ error: 'not-now' })
   })
@@ -245,21 +260,41 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
     }
   }, HEARTBEAT_MS)
 
-  app.server.on('upgrade', (request, socket, head) => {
-    const id = /^\/ws\/([\w-]+)$/.exec(request.url ?? '')?.[1]
-    if (!id || !sameOrigin(request)) {
-      socket.destroy()
-      return
+  /** The key to a place opens it only together with the account it belongs to. */
+  const visitors = new Map<WebSocket, Visitor>()
+  async function closeSignedOut(accountId: string): Promise<void> {
+    for (const [ws, visitor] of visitors) {
+      if (visitor.accountId !== accountId || (await whoseCookie(visitor.cookie))) continue
+      visitor.gone = true
+      ws.close(CLOSE.unknownKey)
     }
+  }
+
+  app.server.on('upgrade', async (request, socket, head) => {
+    const drop = () => socket.destroy()
+    socket.on('error', drop)
+    const id = /^\/ws\/([\w-]+)$/.exec(request.url ?? '')?.[1]
+    if (!id || !sameOrigin(request)) return drop()
+    const { cookie } = request.headers
+    let accountId: string | null
+    try {
+      accountId = (await whoseCookie(cookie))?.id ?? null
+    } catch (error) {
+      console.error('A connection could not be checked:', error)
+      return drop()
+    }
+    if (socket.destroyed) return
+    socket.off('error', drop)
     sockets.handleUpgrade(request, socket, head, (ws) => {
       alive.add(ws)
       ws.on('pong', () => alive.add(ws))
       ws.on('error', () => ws.terminate())
-      serve(ws, id)
+      serve(ws, id, { accountId, cookie, gone: false })
     })
   })
 
-  function serve(ws: WebSocket, circleId: string): void {
+  function serve(ws: WebSocket, circleId: string, visitor: Visitor): void {
+    visitors.set(ws, visitor)
     const connection = {
       send: (message: ServerMessage) => {
         if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
@@ -271,7 +306,16 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
 
     ws.on('message', (data) => {
       const message = parse(String(data))
-      if (!message) return
+      if (!message || visitor.gone) return
+      try {
+        receive(message)
+      } catch (error) {
+        // A full disk, for example. The circle goes on, and this person can try again.
+        console.error('A message could not be handled:', error)
+        connection.send({ type: 'error', code: 'failed' })
+      }
+    })
+    const receive = (message: ClientMessage) => {
       const room = circles.get(circleId)
       if (!room) return ws.close(CLOSE.circleOver)
       if (message.type !== 'join') {
@@ -283,10 +327,12 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
       const booking = store.findBooking(message.key)
       if (booking?.circleId !== circleId) return ws.close(CLOSE.unknownKey)
       if (isOut(booking)) return ws.close(CLOSE.removed)
+      if (booking.accountId !== null && booking.accountId !== visitor.accountId) return ws.close(CLOSE.unknownKey)
       if (!room.join(booking.personId, connection, message.tab, message.returning)) return ws.close(CLOSE.circleOver)
       personId = booking.personId
-    })
+    }
     ws.on('close', () => {
+      visitors.delete(ws)
       clearTimeout(deadline)
       if (personId) circles.get(circleId)?.leave(personId, connection)
     })
@@ -299,6 +345,13 @@ export async function createApp({ store, eveningAt, voice = null, accounts = nul
   })
 
   return app
+}
+
+interface Visitor {
+  accountId: string | null
+  cookie: string | undefined
+  /** Signed out while the page was open. */
+  gone: boolean
 }
 
 function limiter({ count, windowMs }: { count: number; windowMs: number }, now: () => number) {
@@ -331,10 +384,15 @@ async function pass(reply: FastifyReply, answer: Response): Promise<FastifyReply
   return reply.code(answer.status).type('application/json').send(await answer.text())
 }
 
-function sameOrigin(request: IncomingMessage): boolean {
-  const { origin, host } = request.headers
-  if (!origin) return true // Not a browser, so there is no foreign page to protect against.
-  return URL.canParse(origin) && new URL(origin).host === host
+/** Tells requests from our own pages from those of others. */
+function ourOwn(publicUrl: string | null): (request: IncomingMessage) => boolean {
+  const scheme = publicUrl && new URL(publicUrl).protocol
+  return ({ headers: { origin, host } }) => {
+    if (!origin) return true // Not a browser, so there is no foreign page to protect against.
+    if (!URL.canParse(origin)) return false
+    const from = new URL(origin)
+    return from.host === host && (!scheme || from.protocol === scheme)
+  }
 }
 
 const isMark = (value: unknown): value is Mark => MARKS.some((mark) => mark === value)

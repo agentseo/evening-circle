@@ -62,6 +62,15 @@ interface Member {
 /** In the circle right now. What people say is shared only with them. */
 const present = ({ booking }: Member) => booking.lit && !booking.out
 
+/** For work that nobody waits for: a full disk must not end the evening for everyone. */
+function unlessItFails(work: () => void): void {
+  try {
+    work()
+  } catch (error) {
+    console.error('The circle could not save something:', error)
+  }
+}
+
 const RATE = { messages: 20, windowMs: 10_000 }
 
 /** One live circle. Everything people write lives only in this object. */
@@ -109,7 +118,7 @@ export class Room {
       })
       // The last speaker's extra time must not outlive a restart that cut them off.
       if (this.phase === 'circle') this.#planFarewell('released')
-      this.#ticker = setInterval(() => this.tick(), 1_000)
+      this.#ticker = setInterval(() => unlessItFails(() => this.tick()), 1_000)
     }
     this.#schedule()
   }
@@ -135,14 +144,16 @@ export class Room {
     return key
   }
 
-  cancel(personId: string): void {
+  /** False once their lamp is lit: a new booking would be a new person, with nothing to answer for. */
+  cancel(personId: string): boolean {
     const member = this.#members.get(personId)
-    if (!member) return
-    this.#mic?.release(personId)
+    if (!member) return true
+    if (member.booking.lit) return false
     this.#store.cancel(personId)
     this.#members.delete(personId)
     member.connection?.close(CLOSE.unknownKey)
     this.#broadcastPeople()
+    return true
   }
 
   /** Was this person asked to leave? Then they can't come back tonight, not even after a restart. */
@@ -154,23 +165,27 @@ export class Room {
   expel(accountId: string): void {
     const member = this.#of(accountId)
     if (!member) return
-    const { personId } = member.booking
-    this.#mic?.release(personId)
-    this.#store.markRemoved(personId)
-    this.#members.delete(personId)
-    this.#moments = this.#moments.filter((m) => m.personId !== personId)
-    member.connection?.close(CLOSE.removed)
-    this.#broadcast({ type: 'gone', personId })
-    this.#broadcastPeople()
-    this.#mic?.check()
+    this.#store.markRemoved(member.booking.personId)
+    this.#takeOut(member, CLOSE.removed)
   }
 
-  /** Takes back the place of someone who deleted their account. */
+  /** Takes back the place of someone who deleted their account, together with what they wrote. */
   forgetAccount(accountId: string): void {
     const member = this.#of(accountId)
     if (!member) return
-    this.cancel(member.booking.personId)
-    this.#mic?.check()
+    this.#store.cancel(member.booking.personId)
+    this.#takeOut(member, CLOSE.unknownKey)
+  }
+
+  #takeOut(member: Member, code: number): void {
+    const { personId, voiceId } = member.booking
+    this.#members.delete(personId)
+    this.#moments = this.#moments.filter((m) => m.personId !== personId)
+    member.connection?.close(code)
+    this.#mic?.release(personId)
+    this.#mic?.expel(voiceId)
+    this.#broadcast({ type: 'gone', personId })
+    this.#broadcastPeople()
   }
 
   /** The owner has just made them a host, or no longer one. */
@@ -276,8 +291,9 @@ export class Room {
     // A leftover empty voice room closes by itself, so a failure here changes nothing.
     this.#voice?.close(this.id).catch(() => undefined)
     const answers = [...this.#members.values()].filter((m) => m.calmer !== null)
-    this.#store.close(this.id, answers.length, answers.filter((m) => m.calmer).length)
-    this.#tally()
+    // If the disk refuses, people still get to go to sleep. The next start closes the circle in the database.
+    unlessItFails(() => this.#store.close(this.id, answers.length, answers.filter((m) => m.calmer).length))
+    unlessItFails(() => this.#tally())
     for (const member of this.#members.values()) {
       member.connection?.close(CLOSE.circleOver)
       member.connection = null
@@ -323,17 +339,18 @@ export class Room {
     this.#people?.removed(accountId, { circleId: this.id, by, name })
   }
 
-  /** Someone who has already said good night can still be reported. */
+  /** Someone who has already said good night can still be reported. The owner can't: they would read it themselves. */
   #report(member: Member, personId: string, raw: string): void {
     const other = this.#members.get(personId)
     const by = member.booking.accountId
     const note = cleanMoment(raw).slice(0, LIMITS.report)
+    if (other?.role === 'owner') return this.#refuse(member, 'not-now')
     if (!other?.booking.lit || other === member || !present(member) || other.booking.accountId === null || by === null) {
       return this.#refuse(member, 'not-now')
     }
     if (!member.reports.has(personId)) {
-      member.reports.add(personId)
       this.#people?.reported(other.booking.accountId, { circleId: this.id, by, name: other.booking.name, note })
+      member.reports.add(personId)
     }
     member.connection?.send({ type: 'reported' })
   }
@@ -522,6 +539,7 @@ export class Room {
           out: booking.out,
           online: connection !== null,
           host: known && member.role !== 'member',
+          owner: known && member.role === 'owner',
           level: known ? member.level : 0,
         }
       })

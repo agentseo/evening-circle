@@ -13,7 +13,7 @@ import { words } from './words.ts'
 
 const NOBODY = new Set<string>()
 /** One lamp is always lit here: the light left on for whoever comes. */
-const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true, host: false, level: 0 } as const
+const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true, host: false, owner: false, level: 0 } as const
 
 interface HomeProps {
   onBooked: (session: Session) => void
@@ -88,7 +88,7 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
       )}
     </div>
   )
-  const claimed = account && <ClaimDiary accountId={account.id} />
+  const claimed = account && <ClaimDiary diary={account.diary} />
   const alone = (className: string) => (
     <button type="button" className={className} onClick={() => setHeading('solo')}>
       {words.home.alone}
@@ -152,6 +152,7 @@ export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
     out: false,
     online: true,
     host: false,
+    owner: false,
     level: 0 as const,
   }))
   // With no evening planned, a guest has only the practice for one to go straight into.

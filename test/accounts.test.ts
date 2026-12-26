@@ -10,7 +10,7 @@ import type { Accounts, AccountsOptions } from '../src/server/accounts.ts'
 import { createApp } from '../src/server/app.ts'
 import { type Connection, Room } from '../src/server/room.ts'
 import { Store } from '../src/server/store.ts'
-import type { MeResponse, OwnerView } from '../src/shared/account.ts'
+import { ACCOUNT_HEADER, type MeResponse, type OwnerView } from '../src/shared/account.ts'
 import { CLOSE, type ServerMessage } from '../src/shared/protocol.ts'
 import { OWNER, askForCode, codeFor, letters, post, signIn, testAccounts } from './sign-in.ts'
 
@@ -22,12 +22,12 @@ afterEach(async () => {
 
 const AGREED = { adult: true, agreed: true }
 
-async function serve(options: { accounts?: Partial<AccountsOptions>; eveningAt?: number | null; store?: Store } = {}) {
+async function serve(options: { accounts?: Partial<AccountsOptions>; eveningAt?: number | null; store?: Store; publicUrl?: string } = {}) {
   const clock = { now: Date.now() }
   const accounts = await testAccounts({ now: () => clock.now, ...options.accounts })
   const store = options.store ?? new Store(':memory:')
   const eveningAt = options.eveningAt === undefined ? clock.now + 2 * MIN : options.eveningAt
-  const app = await createApp({ store, eveningAt, accounts, now: () => clock.now })
+  const app = await createApp({ store, eveningAt, accounts, now: () => clock.now, publicUrl: options.publicUrl })
   await app.listen({ host: '127.0.0.1', port: 0 })
   cleanups.push(() => app.close())
   const host = `127.0.0.1:${(app.server.address() as AddressInfo).port}`
@@ -45,14 +45,14 @@ async function serve(options: { accounts?: Partial<AccountsOptions>; eveningAt?:
   async function come(email: string, name: string) {
     const cookie = await signIn(base, email)
     const { key } = (await (await book(cookie, name)).json()) as { key: string }
-    const person = { ...(await connect(key, circle.id)), cookie, key }
+    const person = { ...(await connect(key, circle.id, cookie)), cookie, key }
     person.send({ type: 'light' })
     await person.until((m) => m.type === 'state' && m.people.some((p) => p.id === person.id && p.lit))
     return person
   }
-  async function connect(key: string, id: string) {
+  async function connect(key: string, id: string, cookie = '') {
     const messages: ServerMessage[] = []
-    const ws = new WebSocket(`ws://${host}/ws/${id}`)
+    const ws = new WebSocket(`ws://${host}/ws/${id}`, { headers: { cookie } })
     const closed = new Promise<number>((resolve) => ws.once('close', resolve))
     ws.on('message', (data) => messages.push(JSON.parse(String(data))))
     ws.on('open', () => ws.send(JSON.stringify({ type: 'join', key, tab: 'tab-1', returning: false })))
@@ -68,7 +68,10 @@ async function serve(options: { accounts?: Partial<AccountsOptions>; eveningAt?:
     const personId = typeof state === 'object' && state.type === 'state' ? state.me.id : ''
     return { id: personId, messages, until, closed, send: (m: object) => ws.send(JSON.stringify(m)) }
   }
-  return { base, clock, accounts, store, circleId: circle.id, book, me, owner, come, connect }
+  /** As the page of this very account does it. */
+  const forget = async (cookie: string) =>
+    (await fetch(`${base}/api/me`, { method: 'DELETE', headers: { cookie, [ACCOUNT_HEADER]: (await me(cookie))!.id } })).status
+  return { base, forget, clock, accounts, store, circleId: circle.id, book, me, owner, come, connect }
 }
 
 test('a circle with strangers needs an account, a practice for one does not', async () => {
@@ -184,12 +187,12 @@ test('booking again brings the same place to another device', async () => {
   const again = await book(phone.cookie, 'Someone else')
   assert.equal(again.status, 201)
   const { key } = (await again.json()) as { key: string }
-  const laptop = await connect(key, circleId)
+  const laptop = await connect(key, circleId, phone.cookie)
   assert.equal(laptop.id, phone.id)
   const state = await laptop.until((m) => m.type === 'state')
   assert.ok(state.type === 'state' && state.people.length === 1 && state.people[0]?.name === 'Ana' && state.people[0].lit)
   assert.equal(await phone.closed, CLOSE.replaced)
-  assert.equal(await (await connect(phone.key, circleId)).closed, CLOSE.unknownKey)
+  assert.equal(await (await connect(phone.key, circleId, phone.cookie)).closed, CLOSE.unknownKey)
   assert.equal((await fetch(`${base}/api/circles/next`)).status, 200)
 })
 
@@ -208,18 +211,18 @@ test('a removed person is out for the evening, whatever they try', async () => {
   assert.equal(await bad.closed, CLOSE.removed)
   await ana.until((m) => m.type === 'gone' && m.personId === bad.id)
   await ana.until((m) => m.type === 'people' && m.people.length === 2)
-  const late = await s.connect(ana.key, s.circleId)
+  const late = await s.connect(ana.key, s.circleId, ana.cookie)
   const state = await late.until((m) => m.type === 'state')
   assert.ok(state.type === 'state' && state.moments.length === 0, 'their words are gone with them')
 
   const old = { headers: { authorization: `Bearer ${bad.key}` } }
-  assert.equal(await (await s.connect(bad.key, s.circleId)).closed, CLOSE.removed)
+  assert.equal(await (await s.connect(bad.key, s.circleId, bad.cookie)).closed, CLOSE.removed)
   assert.equal((await fetch(`${s.base}/api/bookings`, { method: 'DELETE', ...old })).status, 403)
   assert.equal((await fetch(`${s.base}/api/circles/${s.circleId}/voice-token`, { method: 'POST', ...old })).status, 403)
   const refused = await s.book(bad.cookie)
   assert.deepEqual([refused.status, await refused.json()], [403, { error: 'removed' }])
 
-  assert.equal((await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: { cookie: bad.cookie } })).status, 204)
+  assert.equal(await s.forget(bad.cookie), 204)
   const again = await signIn(s.base, 'bad@example.org')
   assert.equal((await s.book(again)).status, 403, 'a new account with the same address is the same person')
   assert.deepEqual((await s.me(again))?.history.map((h) => h.kind), ['removed'])
@@ -265,7 +268,7 @@ test('a blocked person leaves at once and stays out, even as a new account', asy
   assert.ok(account?.blocked && account.role === 'member')
   assert.equal(await act(id, { host: true }), 404, 'a blocked person cannot host')
 
-  await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: { cookie: bad.cookie } })
+  await s.forget(bad.cookie)
   const view = (await s.owner(owner)).accounts.find((a) => a.id === id)
   assert.deepEqual([view?.email, view?.blocked], [null, true])
   assert.equal(await act(id, { host: true }), 404)
@@ -392,7 +395,7 @@ test('deleting an account forgets everything but what matters to others', async 
   const { id } = (await s.me(ana.cookie))!
   s.accounts.finished('old', [{ accountId: id, spoke: true, hears: 1, heard: 1 }])
   await askForCode(s.base, 'ana@example.org')
-  assert.equal((await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: { cookie: ana.cookie } })).status, 204)
+  assert.equal(await s.forget(ana.cookie), 204)
   assert.equal(await s.me(ana.cookie), null)
   const rest = ['user', 'session', 'account', 'verification', 'people', 'standing', 'tallies', 'events'].map(
     (table) => s.accounts.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n,
@@ -415,13 +418,115 @@ test('a database from before there were accounts still works', () => {
       lit INTEGER NOT NULL DEFAULT 0, on_time INTEGER NOT NULL DEFAULT 0, out INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE totals (circle_id TEXT PRIMARY KEY REFERENCES circles(id), booked INTEGER NOT NULL, arrived INTEGER NOT NULL,
       on_time INTEGER NOT NULL, out INTEGER NOT NULL, answered INTEGER NOT NULL, calmer INTEGER NOT NULL);
-    INSERT INTO circles (id, kind, created_at) VALUES ('old', 'practice', 1);
-    INSERT INTO bookings (key_hash, person_id, voice_id, circle_id, name, booked_at) VALUES ('h1', 'p1', 'v1', 'old', 'Ana', 1), ('h2', 'p2', 'v2', 'old', 'Bo', 2);`)
+    INSERT INTO circles (id, kind, created_at, closed) VALUES ('old', 'practice', 1, 1), ('open', 'practice', 1, 0);
+    INSERT INTO bookings (key_hash, person_id, voice_id, circle_id, name, booked_at) VALUES ('h1', 'p1', 'v1', 'old', 'Ana', 1), ('h2', 'p2', 'v2', 'open', 'Bo', 2);`)
   old.close()
   for (let i = 0; i < 2; i++) {
     const store = new Store(path)
     assert.equal(store.circle('old')?.solo, false)
-    assert.deepEqual(store.bookings('old').map((b) => [b.name, b.accountId, b.removed]), [['Ana', null, false], ['Bo', null, false]])
+    assert.deepEqual(store.bookings('old').map((b) => [b.name, b.accountId, b.removed]), [['Ana', null, false]])
+    // Without an account nobody could be removed or reported, so they have to book again.
+    assert.deepEqual(store.bookings('open'), [])
     store.dispose()
   }
+})
+
+test('a place belongs to the account, and signing out closes it in every tab', async () => {
+  const s = await serve()
+  const ana = await s.come('ana@example.org', 'Ana')
+  const bo = await signIn(s.base, 'bo@example.org')
+  const pass = (cookie: string) =>
+    post(`${s.base}/api/circles/${s.circleId}/voice-token`, {}, { cookie, authorization: `Bearer ${ana.key}` })
+  for (const cookie of ['', bo]) {
+    assert.equal(await (await s.connect(ana.key, s.circleId, cookie)).closed, CLOSE.unknownKey)
+    assert.equal((await pass(cookie)).status, 401)
+  }
+  assert.equal((await pass(ana.cookie)).status, 409, 'her own pass is refused only because there is no voice here')
+
+  const other = await signIn(s.base, 'ana@example.org')
+  assert.equal((await post(`${s.base}/api/auth/sign-out`, {}, { cookie: other })).status, 200)
+  ana.send({ type: 'ping', t: 7 })
+  await ana.until((m) => m.type === 'pong' && m.t === 7)
+  assert.equal((await post(`${s.base}/api/auth/sign-out`, {}, { cookie: ana.cookie })).status, 200)
+  assert.equal(await ana.closed, CLOSE.unknownKey)
+})
+
+test('a page left open by one person does nothing to the account of the next', async () => {
+  const s = await serve()
+  const ana = await signIn(s.base, 'ana@example.org')
+  const bo = await signIn(s.base, 'bo@example.org')
+  const old = { cookie: bo, [ACCOUNT_HEADER]: (await s.me(ana))!.id }
+  assert.equal((await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: old })).status, 401)
+  assert.equal((await fetch(`${s.base}/api/me`, { method: 'DELETE', headers: { cookie: bo } })).status, 401)
+  assert.equal((await post(`${s.base}/api/auth/sign-out`, {}, old)).status, 401)
+  assert.equal((await post(`${s.base}/api/circles/${s.circleId}/bookings`, { name: 'Ana', ...AGREED }, old)).status, 401)
+  assert.equal((await s.me(bo))?.email, 'bo@example.org')
+})
+
+test('the owner reads the reports, so nobody is led to report the owner', async () => {
+  const s = await serve()
+  const owner = await s.come(OWNER, 'Olga')
+  const ana = await s.come('ana@example.org', 'Ana')
+  await ana.until((m) => m.type === 'people' && m.people.some((p) => p.id === owner.id && p.owner))
+  const before = letters.length
+  ana.send({ type: 'report', personId: owner.id, note: 'Secret' })
+  await ana.until((m) => m.type === 'error' && m.code === 'not-now')
+  assert.equal(letters.length, before)
+  assert.ok(!JSON.stringify(await s.owner(owner.cookie)).includes('Secret'))
+})
+
+test('nobody slips out of a circle they have come into by cancelling', async () => {
+  const s = await serve()
+  const ana = await s.come('ana@example.org', 'Ana')
+  const cancel = await fetch(`${s.base}/api/bookings`, { method: 'DELETE', headers: { authorization: `Bearer ${ana.key}` } })
+  assert.equal(cancel.status, 409)
+  assert.equal(s.store.bookings(s.circleId).length, 1)
+})
+
+test('deleting an account takes the words out of the circle, and the diary never comes back', async () => {
+  const s = await serve()
+  const ana = await s.come('ana@example.org', 'Ana')
+  const bo = await s.come('bo@example.org', 'Bo')
+  s.clock.now += 5 * MIN
+  ana.send({ type: 'moment', id: 'moment-1', text: 'Rain' })
+  await bo.until((m) => m.type === 'moment')
+  const { diary } = (await s.me(ana.cookie))!
+  const rows = [{ id: 'a', updatedAt: 1, entry: null }]
+  const sync = (cookie: string, whose: string) => post(`${s.base}/api/diary/sync`, { diary: whose, rows }, { cookie })
+  assert.equal((await sync(ana.cookie, diary)).status, 200)
+  assert.equal(await s.forget(ana.cookie), 204)
+  await bo.until((m) => m.type === 'gone' && m.personId === ana.id)
+
+  const again = await signIn(s.base, 'ana@example.org')
+  assert.notEqual((await s.me(again))!.diary, diary)
+  assert.equal((await sync(again, diary)).status, 401, 'an old device still knows the old diary')
+  assert.equal(s.accounts.db.prepare('SELECT COUNT(*) AS n FROM diary').get()?.n, 0)
+})
+
+test('asking too often for one address leaves the others at the venue their codes', async () => {
+  const { base } = await serve()
+  for (let i = 0; i < 70; i++) await askForCode(base, 'flood@example.org')
+  assert.equal((await askForCode(base, 'neighbour@example.org')).status, 200)
+})
+
+test('a full disk loses a report, not the circle', async (t) => {
+  t.mock.method(console, 'error', () => {})
+  const s = await serve()
+  const ana = await s.come('ana@example.org', 'Ana')
+  const bad = await s.come('bad@example.org', 'Bad')
+  s.accounts.db.exec('PRAGMA query_only = ON')
+  ana.send({ type: 'report', personId: bad.id, note: 'First try' })
+  await ana.until((m) => m.type === 'error' && m.code === 'failed')
+  s.accounts.db.exec('PRAGMA query_only = OFF')
+  ana.send({ type: 'report', personId: bad.id, note: 'Second try' })
+  await ana.until((m) => m.type === 'reported')
+  assert.match(letters.at(-1)?.text ?? '', /Second try/)
+})
+
+test('the plain-text twin of the site is another site', async () => {
+  const { base } = await serve({ publicUrl: 'https://circle.example.org' })
+  const ask = (origin: string) =>
+    post(`${base}/api/auth/email-otp/send-verification-otp`, { email: 'ana@example.org', type: 'sign-in' }, { origin })
+  assert.equal((await ask(base)).status, 403)
+  assert.equal((await ask(base.replace('http:', 'https:'))).status, 200)
 })

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import type { MeResponse, MyAccount, OwnerView } from '../shared/account.ts'
+import { ACCOUNT_HEADER, type MeResponse, type MyAccount, type OwnerView } from '../shared/account.ts'
 
 interface State {
   /** Undefined: not known yet, which is not the same as a guest (null). */
@@ -21,14 +21,19 @@ function publish(next: Partial<State>): void {
   for (const listener of listeners) listener()
 }
 
+/** Tells the server whom this page takes for the signed-in person, so it never acts for someone else. */
+export const asMe = (): Record<string, string> => (state.account ? { [ACCOUNT_HEADER]: state.account.id } : {})
+
 /** Null when the server could not be reached. */
 async function call(path: string, method = 'GET', body?: unknown): Promise<Response | null> {
+  const headers = { ...asMe(), ...(body !== undefined && { 'content-type': 'application/json' }) }
   try {
     return await fetch(path, {
       method,
       cache: 'no-store',
       signal: AbortSignal.timeout(20_000),
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      headers,
+      ...(body !== undefined && { body: JSON.stringify(body) }),
     })
   } catch {
     return null
@@ -85,6 +90,7 @@ function leftBehind(): void {
 
 export async function signOut(): Promise<boolean> {
   const response = await call('/api/auth/sign-out', 'POST', {})
+  if (response?.status === 401) void loadAccount()
   if (!response?.ok) return false
   leftBehind()
   return true
@@ -98,6 +104,13 @@ export async function deleteAccount(gone: () => void): Promise<boolean> {
   gone()
   leftBehind()
   return true
+}
+
+if (typeof window !== 'undefined') {
+  // Someone may have signed in or out in another tab of this browser.
+  const again = () => state.account !== undefined && void loadAccount()
+  window.addEventListener('storage', (event) => event.key === 'circle.diaryOf' && again())
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && again())
 }
 
 export async function ownerView(): Promise<OwnerView | null> {

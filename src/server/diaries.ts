@@ -28,15 +28,15 @@ export class Diaries {
   }
 
   /** Merges the rows of one device and returns the whole diary. */
-  sync(accountId: string, rows: Row[]): Row[] {
+  sync(diary: string, rows: Row[]): Row[] {
     const now = this.now()
     this.#db.exec('BEGIN IMMEDIATE')
     try {
       const known = new Map(
         this.#db
-          .prepare('SELECT id, updated_at FROM diary WHERE account_id = ?')
-          .all(accountId)
-          .map((row) => [String(row.id), Number(row.updated_at)]),
+          .prepare('SELECT id, updated_at, entry IS NULL AS deleted FROM diary WHERE account_id = ?')
+          .all(diary)
+          .map((row) => [String(row.id), { updatedAt: Number(row.updated_at), deleted: row.deleted === 1 }]),
       )
       const put = this.#db.prepare(`
         INSERT INTO diary (account_id, id, updated_at, entry) VALUES (?, ?, ?, ?)
@@ -44,15 +44,22 @@ export class Diaries {
       for (const value of rows) {
         const row = rowOf(value)
         if (!row) continue
-        const updatedAt = Math.min(row.updatedAt, now)
+        const deleted = row.entry === null
         const before = known.get(row.id)
-        if (before === undefined ? known.size >= MAX_ROWS : updatedAt <= before) continue
-        put.run(accountId, row.id, updatedAt, row.entry && JSON.stringify(row.entry))
-        known.set(row.id, updatedAt)
+        let updatedAt = Math.min(row.updatedAt, now)
+        if (!before) {
+          if (known.size >= MAX_ROWS) continue
+        } else {
+          // Deleted means deleted: no edit brings an entry back, whichever came first.
+          if (before.deleted || (!deleted && updatedAt <= before.updatedAt)) continue
+          updatedAt = Math.max(updatedAt, before.updatedAt)
+        }
+        put.run(diary, row.id, updatedAt, row.entry && JSON.stringify(row.entry))
+        known.set(row.id, { updatedAt, deleted })
       }
       const all = this.#db
         .prepare('SELECT id, updated_at, entry FROM diary WHERE account_id = ? ORDER BY rowid')
-        .all(accountId)
+        .all(diary)
         .map((row) => ({
           id: String(row.id),
           updatedAt: Number(row.updated_at),
@@ -66,8 +73,8 @@ export class Diaries {
     }
   }
 
-  forget(accountId: string): void {
-    this.#db.prepare('DELETE FROM diary WHERE account_id = ?').run(accountId)
+  forget(diary: string): void {
+    this.#db.prepare('DELETE FROM diary WHERE account_id = ?').run(diary)
   }
 }
 
@@ -75,16 +82,17 @@ export class Diaries {
 export function diaryRoutes(
   app: FastifyInstance,
   diaries: Diaries,
-  who: (request: FastifyRequest) => Promise<{ id: string } | null>,
+  who: (request: FastifyRequest) => Promise<{ diary: string | null } | null>,
 ): void {
   app.post('/api/diary/sync', { bodyLimit: BODY_LIMIT }, async (request, reply) => {
-    const account = await who(request)
-    if (!account) return reply.code(401).send({ error: 'sign-in' })
-    const rows = (request.body as Partial<SyncRequest> | null)?.rows
+    const diary = (await who(request))?.diary
+    const { diary: meant, rows } = (request.body ?? {}) as Partial<SyncRequest>
+    if (!diary || (meant !== undefined && meant !== diary)) return reply.code(401).send({ error: 'sign-in' })
+    if (meant === undefined) return reply.code(400).send({ error: 'diary' })
     if (!Array.isArray(rows)) return reply.code(400).send({ error: 'rows' })
     // Read before merging: a row clipped to the server's time is never older than this.
     const now = diaries.now()
-    return { now, rows: diaries.sync(account.id, rows) }
+    return { now, rows: diaries.sync(diary, rows) }
   })
 }
 

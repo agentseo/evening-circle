@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react'
-import type { Row, SyncResponse } from '../shared/diary.ts'
+import type { Row, SyncRequest, SyncResponse } from '../shared/diary.ts'
 import { diaryRows, eraseDiary, onEdit, openDiary, setSkew, takeAnswer } from './diary.ts'
 import { slot } from './storage.ts'
 
@@ -72,7 +72,7 @@ async function exchange(id: string, mine: number, controller: AbortController): 
     const response = await fetch('/api/diary/sync', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ rows: sent }),
+      body: JSON.stringify({ diary: id, rows: sent } satisfies SyncRequest),
       signal: controller.signal,
     })
     if (!response.ok) return response.status >= 500 || response.status === 429 ? 'failed' : 'refused'
@@ -127,16 +127,20 @@ export function syncDiary(): Promise<Outcome> {
 const allHeld = (id: string) => diaryRows(id).every((row) => held.get(row.id) === JSON.stringify(row))
 
 function takeAway(id: string): void {
-  halt()
-  left = true
+  if (account === id) {
+    halt()
+    left = true
+  }
   eraseDiary(id)
 }
 
-/** Sends the diary and takes it off this device. 'unsent' erases nothing; force erases anyway. */
-export async function leaveDiary(force = false): Promise<'saved' | 'unsent'> {
+/**
+ * Sends the diary, signs out, and only then takes the diary off this device: if signing out fails, everything stays.
+ * 'unsent' does neither; force goes on anyway.
+ */
+export async function leaveDiary(signOut: () => Promise<boolean>, force = false): Promise<'done' | 'unsent' | 'failed'> {
   const id = account
-  if (!id) return 'saved'
-  left = false
+  if (!id) return (await signOut()) ? 'done' : 'failed'
   // A request already on its way may carry less than is written now, so there is one more try.
   if (running) await running
   for (let tries = 0; tries < 3 && account === id; tries++) {
@@ -144,8 +148,9 @@ export async function leaveDiary(force = false): Promise<'saved' | 'unsent'> {
     if (outcome !== 'done' || allHeld(id)) break
   }
   if (account !== id || (!force && !allHeld(id))) return 'unsent'
+  if (!(await signOut())) return 'failed'
   takeAway(id)
-  return 'saved'
+  return 'done'
 }
 
 /** After the account is deleted: erases its diary here without sending anything. */

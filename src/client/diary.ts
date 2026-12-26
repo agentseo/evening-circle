@@ -211,6 +211,8 @@ export function takeAnswer(account: string, sent: Row[], { now, rows }: SyncResp
   const next = mine.map((row) => {
     const their = theirs.get(row.id)
     theirs.delete(row.id)
+    // Deleted on another device means deleted here too, whatever was written meanwhile.
+    if (their?.entry === null) return their
     if (!their || asSent.get(row.id) !== JSON.stringify(row)) return row
     // An older answer means the server would not take ours: these words stay here.
     return their.updatedAt < Math.min(row.updatedAt, now) ? row : their

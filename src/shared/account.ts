@@ -25,6 +25,8 @@ export interface Tally {
 /** What people see about themselves. Nobody is told that they were reported. */
 export interface MyAccount {
   id: string
+  /** Names their diary. A new one after an account is deleted, so an old device can't bring its entries back. */
+  diary: string
   email: string
   role: Role
   blocked: boolean
@@ -53,6 +55,9 @@ export interface MeResponse {
   /** False when the server has no mail service, so no code can be sent. */
   canSignIn: boolean
 }
+
+/** Whom the page believes to be signed in. Another tab may have changed the cookie since. */
+export const ACCOUNT_HEADER = 'x-circle-account'
 
 /** Reason codes in `{ error }` of the HTTP answers. */
 export type ApiError =

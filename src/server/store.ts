@@ -75,16 +75,22 @@ export class Store {
     `)
     // A database from before there were accounts grows into this one.
     this.#addColumn('circles', 'solo', 'INTEGER NOT NULL DEFAULT 0')
-    this.#addColumn('bookings', 'account_id', 'TEXT')
+    if (this.#addColumn('bookings', 'account_id', 'TEXT')) {
+      // Nobody could remove or report the people behind these, so they have to sign in and book again.
+      this.#db.exec('DELETE FROM bookings WHERE circle_id IN (SELECT id FROM circles WHERE closed = 0)')
+    }
     this.#addColumn('bookings', 'removed', 'INTEGER NOT NULL DEFAULT 0')
     this.#db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS one_place_each
       ON bookings (circle_id, account_id) WHERE account_id IS NOT NULL`)
   }
 
-  #addColumn(table: string, column: string, type: string): void {
+  /** True when it was missing. */
+  #addColumn(table: string, column: string, type: string): boolean {
     const known = this.#db.prepare(`PRAGMA table_info(${table})`).all()
-    if (!known.some((c) => c.name === column)) this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    if (known.some((c) => c.name === column)) return false
+    this.#db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    return true
   }
 
   createCircle(kind: CircleKind, startsAt: number | null, now: number, solo = false): CircleRow {

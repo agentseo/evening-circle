@@ -15,7 +15,7 @@ import { words } from './words.ts'
 
 export function App() {
   const { account, failed } = useAccount()
-  useDiaryAccount(account === undefined ? undefined : (account?.id ?? null))
+  useDiaryAccount(account === undefined ? undefined : (account?.diary ?? null))
   const [saved, setSaved] = useState<Session | null>(() => sessionSlot.read())
   // Somebody else's place is never used, not even before it is thrown away.
   // A guest keeps only a practice for one. A session saved before there were accounts is dropped too.
@@ -52,7 +52,9 @@ export function App() {
     const closedAt = circle && boundaries(circle)?.closedAt
     // The phone may have slept through the end. Then the morning is already here.
     // Or it dropped the page, and only the diary remembers the evening.
-    const morning = wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
+    // Signed out in another tab while the circle goes on: that is no night, and the device may change hands.
+    const cutShort = room.end === 'unknown' && !!closedAt && Date.now() < closedAt
+    const morning = cutShort ? null : wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
     if (morning && Date.now() < morning) setMorningAt(morning)
     enter(null)
     // The circle may have been counted.
@@ -73,13 +75,11 @@ export function App() {
 
   const leave = useCallback(
     async (force: boolean) => {
-      // Unsent entries are erased only when the server can also end the session.
-      if (force && !(await loadAccount())) return 'failed'
-      if ((await leaveDiary(force)) === 'unsent') return 'unsent'
-      if (!(await signOut())) return 'failed'
+      const result = await leaveDiary(signOut, force)
+      if (result !== 'done') return result
       enter(null)
       setPage(null)
-      return 'done'
+      return result
     },
     [enter],
   )
@@ -97,13 +97,17 @@ export function App() {
     setPage('diary')
   }
 
-  if (removed || room.end === 'removed') return <Removed />
+  if (removed || room.end === 'removed') return <Removed onBack={() => setRemoved(false)} />
+  const owning = page === 'owner' && account?.role === 'owner' && <OwnerPage onBack={() => setPage(null)} />
+  // The owner may still be reading a report when the circle closes.
+  if (owning && !session) return owning
   if (morningAt !== null) return <Night />
   if (account === undefined) return failed ? <Unreachable /> : <main className="screen" />
   if (page === 'diary') return <DiaryPage onBack={() => setPage(under)} />
   if (page === 'you' && account) {
     return (
       <AccountPage
+        key={account.id}
         account={account}
         onRead={() => read('you')}
         onBack={() => setPage(null)}
@@ -112,22 +116,27 @@ export function App() {
       />
     )
   }
-  if (page === 'owner' && account?.role === 'owner') return <OwnerPage onBack={() => setPage(null)} />
   const onYou = () => setPage('you')
   const onOwner = () => setPage('owner')
   if (!session) return <Home onBooked={enter} onRead={() => read(null)} onYou={onYou} onOwner={onOwner} />
   if (room.end === 'replaced') return <Replaced onContinue={room.reconnect} />
   return (
-    <RoomView
-      {...room}
-      session={session}
-      onRead={() => read(null)}
-      onYou={account ? onYou : undefined}
-      onOwner={account?.role === 'owner' ? onOwner : undefined}
-      onCancel={async () => {
-        if (await cancelBooking(session.key)) enter(null)
-      }}
-    />
+    <>
+      {/* The voices go on while the owner looks at a report. */}
+      <div style={{ display: owning ? 'none' : 'contents' }}>
+        <RoomView
+          {...room}
+          session={session}
+          onRead={() => read(null)}
+          onYou={account ? onYou : undefined}
+          onOwner={account?.role === 'owner' ? onOwner : undefined}
+          onCancel={async () => {
+            if (await cancelBooking(session.key)) enter(null)
+          }}
+        />
+      </div>
+      {owning}
+    </>
   )
 }
 

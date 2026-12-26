@@ -33,7 +33,7 @@ const book = (body: unknown) =>
     body: JSON.stringify(body),
   })
 
-function connect(key: string, headers = {}) {
+function connect(key: string, headers: Record<string, string> = { cookie }) {
   const ws = new WebSocket(`ws://${base}/ws/${circleId}`, { headers })
   ws.on('open', () => ws.send(JSON.stringify({ type: 'join', key, tab: 'tab-1', returning: false })))
   return ws

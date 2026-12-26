@@ -124,19 +124,33 @@ try {
   assert.equal(await mika.getByRole('button', { name: 'Remove from the circle' }).count(), 0)
   assert.equal(await mika.getByRole('button', { name: 'Turn off their microphone' }).count(), 0)
 
+  // The owner reads every report, so there is nobody to report the owner to.
+  await mika.getByRole('button', { name: 'Close' }).click()
+  await lampOf(mika, 'Ana').click()
+  await says(mika, 'This is the circle’s owner')
+  assert.equal(await mika.getByRole('button', { name: 'Report' }).count(), 0)
+  await mika.getByRole('button', { name: 'Close' }).click()
+
   await lampOf(ana, 'Niran').click()
   await ana.getByRole('button', { name: 'Turn off their microphone' }).waitFor()
   await ana.screenshot({ path: `${SHOTS}/h1-host-sheet.png` })
   // A report must not take the person out of the hands of whoever can remove them.
-  await ana.getByRole('button', { name: 'Report' }).click()
+  await ana.getByRole('button', { name: 'Report', exact: true }).click()
   await ana.getByRole('button', { name: 'Send report' }).click()
   await says(ana, 'Your report was sent.')
+  // Looking at the reports doesn't take the owner out of the circle.
+  await ana.getByRole('button', { name: 'Reports and people' }).click()
+  await says(ana, 'Report about Niran')
+  assert.ok(await hearsWithin(ana, 5_000), 'the owner still hears the circle')
+  await ana.screenshot({ path: `${SHOTS}/h6-reports.png` })
+  await ana.getByRole('button', { name: 'Back' }).click()
+  await lampOf(ana, 'Niran').click()
   await ana.getByRole('button', { name: 'Remove from the circle' }).click()
   await ana.screenshot({ path: `${SHOTS}/h2-remove-sure.png` })
   await ana.getByRole('button', { name: 'Remove', exact: true }).click()
 
   await says(niran, 'The host asked you to leave tonight’s circle.')
-  assert.equal(await niran.getByRole('button').count(), 0, 'nothing else is offered')
+  assert.equal(await niran.getByRole('button').count(), 1, 'only the way back to the first screen')
   await niran.screenshot({ path: `${SHOTS}/h3-removed.png` })
 
   for (const page of [ana, mika]) {
@@ -149,10 +163,20 @@ try {
   await says(mika, 'Everyone can hear you.')
   await mika.screenshot({ path: `${SHOTS}/h4-microphone-free.png` })
 
-  await niran.reload()
+  await niran.getByRole('button', { name: 'Back to the first screen' }).click()
   await agree(niran, 'Niran', addressOf('Niran'))
   await says(niran, 'You were asked to leave this circle')
   await niran.screenshot({ path: `${SHOTS}/h5-cannot-return.png` })
+
+  // Signing out in one tab ends the visit in the other.
+  const second = await mika.context().newPage()
+  await second.goto(url)
+  const left = await second.evaluate(() =>
+    fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.status),
+  )
+  assert.equal(left, 200)
+  await mika.getByRole('button', { name: 'Join the circle' }).or(mika.getByText('Try it alone first')).first().waitFor({ timeout: 8_000 })
+  await mika.screenshot({ path: `${SHOTS}/h7-signed-out.png` })
 
   assert.deepEqual(problems, [])
   console.log('The host kept the circle safe.')

@@ -30,7 +30,7 @@ const diaries = new Diaries(db, () => serverNow)
 const app = Fastify({ bodyLimit: 4096 })
 diaryRoutes(app, diaries, async (request) => {
   const id = request.headers.cookie
-  return id ? { id } : null
+  return id ? { diary: id } : null
 })
 
 /** The session cookie of the browser. */
@@ -73,6 +73,8 @@ const entry = (id: string, change: Partial<Entry> = {}): Entry => ({
 const stored = (account: string) => diaries.sync(account, [])
 const entries = (rows: Row[]) => rows.flatMap((row) => (row.entry ? [row.entry] : []))
 const takings = (rows: Row[]) => entries(rows).map((e) => e.taking)
+
+const signedOut = async () => true
 
 /** Lets what was started by an event or a sign-in finish. */
 const settle = async () => {
@@ -208,7 +210,7 @@ test('an edit made during a request stays, and is sent next', async () => {
   assert.deepEqual([takings(diaryRows(me)), takings(stored(me))], [['Typed meanwhile'], ['Sent']])
   // The server's clock moves on between two requests.
   serverNow += 1_000
-  assert.equal(await leaveDiary(), 'saved')
+  assert.equal(await leaveDiary(signedOut), 'done')
   assert.deepEqual(takings(stored(me)), ['Typed meanwhile'])
 })
 
@@ -218,7 +220,7 @@ test('offline loses nothing, and coming back online sends it', async () => {
   online = false
   keepCircle(circle('a'), 'me', [])
   assert.equal(await syncDiary(), 'failed')
-  assert.equal(await leaveDiary(), 'unsent')
+  assert.equal(await leaveDiary(signedOut), 'unsent')
   assert.equal(entries(diaryRows(me)).length, 1, 'nothing is erased')
   online = true
   tab.dispatchEvent(new Event('online'))
@@ -231,7 +233,7 @@ test('forcing the way out erases what could not be sent', async () => {
   await signIn(me)
   online = false
   keepCircle(circle('a'), 'me', [])
-  assert.equal(await leaveDiary(true), 'saved')
+  assert.equal(await leaveDiary(signedOut, true), 'done')
   assert.equal(disk.get(`circle.diary.${me}`), undefined)
 })
 
@@ -265,7 +267,7 @@ test('after leaving, the next person sees nothing, here or in another tab', asyn
   await signIn(me)
   keepCircle(circle('a'), 'me', [])
   updateEntry('a.me', { taking: 'Private' })
-  assert.equal(await leaveDiary(), 'saved')
+  assert.equal(await leaveDiary(signedOut), 'done')
   const sent = requests
   page.dispatchEvent(new Event('visibilitychange'))
   await settle()
@@ -337,10 +339,12 @@ test('a diary far over 4 KB goes through, and only here', async () => {
 test('without an account the answer is 401, and a body without rows is 400', async () => {
   const post = (headers: Record<string, string>, payload: object) =>
     app.inject({ method: 'POST', url: '/api/diary/sync', headers, payload })
-  const anonymous = await post({}, { rows: [] })
+  const me = someone()
+  const anonymous = await post({}, { diary: me, rows: [] })
   assert.deepEqual([anonymous.statusCode, anonymous.json()], [401, { error: 'sign-in' }])
-  assert.equal((await post({ cookie: someone() }, { rows: 'all' })).statusCode, 400)
-  const fine = await post({ cookie: someone() }, { rows: [] })
+  assert.equal((await post({ cookie: me }, { diary: me, rows: 'all' })).statusCode, 400)
+  assert.equal((await post({ cookie: me }, { rows: [] })).statusCode, 400, 'whose rows are they?')
+  const fine = await post({ cookie: me }, { diary: me, rows: [] })
   assert.deepEqual(fine.json(), { now: serverNow, rows: [] })
 })
 
@@ -368,13 +372,54 @@ test('words the server would not take stay on the device', async () => {
   diaries.sync(me, [{ id: 'a.me', updatedAt: 1, entry: entry('a.me') }])
   await signIn(me)
   updateEntry('a.me', { taking: 'x'.repeat(201) })
-  assert.equal(await leaveDiary(), 'unsent')
+  assert.equal(await leaveDiary(signedOut), 'unsent')
   assert.equal(takings(diaryRows(me))[0]!.length, 201)
 })
 
 test('an account holds a limited number of rows', () => {
   const me = someone()
-  const many = Array.from({ length: MAX_ROWS + 5 }, (_, i) => ({ id: `r${i}`, updatedAt: 1, entry: null }))
+  const many = Array.from({ length: MAX_ROWS + 5 }, (_, i) => ({ id: `r${i}`, updatedAt: 1, entry: entry(`r${i}`) }))
   assert.equal(diaries.sync(me, many).length, MAX_ROWS)
   assert.equal(diaries.sync(me, [{ id: 'r0', updatedAt: 2, entry: entry('r0') }])[0]!.updatedAt, 2)
+})
+
+test('rows never land in the diary of whoever signed in next', async () => {
+  const [ana, bo] = [someone(), someone()]
+  await signIn(ana)
+  // Another tab has changed the cookie, and the browser kept no note of it.
+  disk.delete('circle.diaryOf')
+  cookie = bo
+  keepCircle(circle('a'), 'me', [])
+  updateEntry('a.me', { taking: 'Private' })
+  assert.equal(await syncDiary(), 'refused')
+  assert.deepEqual(stored(bo), [])
+  assert.deepEqual(takings(diaryRows(ana)), ['Private'])
+})
+
+test('an edit made offline does not bring a deleted entry back', async () => {
+  const [me, phone, laptop] = [someone(), new Map(), new Map()]
+  await take(phone, me)
+  keepCircle(circle('a'), 'me', [])
+  await syncDiary()
+  await take(laptop, me)
+  await take(phone, me)
+  removeEntry('a.me')
+  await syncDiary()
+  online = false
+  await take(laptop, me)
+  updateEntry('a.me', { taking: 'Later' })
+  online = true
+  await syncDiary()
+  assert.deepEqual(entries(diaryRows(me)), [])
+  assert.deepEqual(entries(stored(me)), [])
+})
+
+test('when signing out fails, the diary stays and is still sent', async () => {
+  const me = someone()
+  await signIn(me)
+  keepCircle(circle('a'), 'me', [])
+  assert.equal(await leaveDiary(async () => false), 'failed')
+  updateEntry('a.me', { taking: 'Still here' })
+  assert.equal(await syncDiary(), 'done')
+  assert.deepEqual(takings(stored(me)), ['Still here'])
 })

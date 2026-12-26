@@ -8,12 +8,12 @@ import './diary.css'
 const left = new Set<string>()
 
 /** Offers to move a guest's entries into the account. Shows nothing when there are none. */
-export function ClaimDiary({ accountId }: { accountId: string }) {
+export function ClaimDiary({ diary }: { diary: string }) {
   // Two people may have used this device, so nothing moves by itself.
   const owner = useDiaryOwner()
   const count = useGuestCount()
   const [, setLeft] = useState(false)
-  if (owner !== accountId || count === 0 || left.has(accountId)) return null
+  if (owner !== diary || count === 0 || left.has(diary)) return null
   return (
     <aside className="claim sure" aria-label={diaryWords.claim(count)}>
       <p>{diaryWords.claim(count)}</p>
@@ -24,7 +24,7 @@ export function ClaimDiary({ accountId }: { accountId: string }) {
         type="button"
         className="button"
         onClick={() => {
-          left.add(accountId)
+          left.add(diary)
           setLeft(true)
         }}
       >

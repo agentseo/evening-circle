@@ -40,6 +40,8 @@ export interface Person {
   online: boolean
   /** May turn off a microphone and remove people. The owner is a host too. False for those outside the circle. */
   host: boolean
+  /** Reads all the reports, so nobody can report them here. */
+  owner: boolean
   /** How their lamp has grown. Zero for those outside the circle. */
   level: Level
 }
@@ -87,7 +89,7 @@ export type ClientMessage =
   | { type: 'report'; personId: string; note: string }
   | { type: 'ping'; t: number }
 
-export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full'
+export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full' | 'failed'
 
 export type ServerMessage =
   | { type: 'state'; now: number; circle: CircleInfo; me: Me; people: Person[]; moments: Moment[]; mic: MicState | null }

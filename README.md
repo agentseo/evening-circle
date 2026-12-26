@@ -30,7 +30,8 @@ no leaderboards, and speaking more earns nothing extra.
 
 - Everyone signs in, so a person who was blocked can't come back under another name with the same email.
 - A host can turn off a microphone or remove someone from the circle.
-- Anyone can report a person. The owner of the circle reads every report and decides.
+- Anyone can report a person. The owner of the circle reads every report and decides. Nobody else reads them yet,
+  so the owner can't be reported in the app.
 - Deleting an account doesn't lift a block.
 
 ## What happens to your words
@@ -38,7 +39,7 @@ no leaderboards, and speaking more earns nothing extra.
 | What | Where | How long |
 |---|---|---|
 | Voice | Passes through LiveKit | We don't record it |
-| Written moments | Server memory | Until the circle ends |
+| Written moments | Server memory | Until the circle ends. Your own stay in your diary |
 | Your name in the circle | Server database | Up to about an hour after the circle. A report or a removal keeps the name with it |
 | Your email | Server database. Only you and the owner of the circle see it | Until you delete your account |
 | Circles, "I hear you", times you spoke | Server database: counts, not contents | Until you delete your account |

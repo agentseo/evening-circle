@@ -15,6 +15,8 @@ export interface Account {
   id: string
   /** Null when the account was deleted and only what happened remains. */
   email: string | null
+  /** Names their diary. Null together with the address. */
+  diary: string | null
   role: Role
   blocked: boolean
 }
@@ -218,12 +220,12 @@ export class Accounts implements People {
 
   /** What people see about themselves. Nobody is told of a report: they might guess who wrote it. */
   mine(id: string): MyAccount | null {
-    const { email, role, blocked } = this.#account(id)
-    if (email === null) return null
+    const { email, diary, role, blocked } = this.#account(id)
+    if (email === null || diary === null) return null
     const history = this.#events(id)
       .filter((e) => e.verdict !== 'dismissed')
       .flatMap(({ kind, at }) => (kind === 'reported' || kind === 'circle' ? [] : [{ kind, at }]))
-    return { id, email, role, blocked, tally: this.#tally(id), history }
+    return { id, diary, email, role, blocked, tally: this.#tally(id), history }
   }
 
   overview(): OwnerView {
@@ -234,7 +236,7 @@ export class Accounts implements People {
         UNION SELECT account_id FROM standing WHERE blocked = 1`)
       .all()
     const accounts = ids.map(({ id }): OwnerAccount => {
-      const account = this.#account(String(id))
+      const { diary: _, ...account } = this.#account(String(id))
       const events = this.#events(account.id).filter((e) => e.kind !== 'circle')
       const { circles } = this.#tally(account.id)
       const clean = !events.some((e) => e.kind === 'blocked' || e.verdict === 'upheld')
@@ -274,12 +276,13 @@ export class Accounts implements People {
   }
 
   #account(id: string): Account {
-    const user = this.#db.prepare('SELECT u.email FROM people p JOIN user u ON u.id = p.user_id WHERE p.id = ?').get(id)
+    const user = this.#db.prepare('SELECT u.id, u.email FROM people p JOIN user u ON u.id = p.user_id WHERE p.id = ?').get(id)
     const standing = this.#db.prepare('SELECT host, blocked FROM standing WHERE account_id = ?').get(id)
     const owner = id === this.#ownerId
     return {
       id,
       email: user ? String(user.email) : null,
+      diary: user ? String(user.id) : null,
       role: owner ? 'owner' : standing?.host === 1 ? 'host' : 'member',
       blocked: !owner && standing?.blocked === 1,
     }

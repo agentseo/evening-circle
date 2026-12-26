@@ -1,4 +1,5 @@
 import type { CircleInfo } from '../shared/protocol.ts'
+import { asMe } from './account.ts'
 import type { Session } from './storage.ts'
 
 export type BookingError = 'name' | 'full' | 'over' | 'busy' | 'network' | 'sign-in' | 'blocked' | 'removed' | 'crowded'
@@ -13,7 +14,7 @@ async function claim<T>(path: string, name: string): Promise<T | { error: Bookin
   try {
     const response = await fetch(path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { ...asMe(), 'content-type': 'application/json' },
       body: JSON.stringify({ name, adult: true, agreed: true }),
     })
     if (response.status === 201) return await response.json()

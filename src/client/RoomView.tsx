@@ -223,8 +223,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
           <>
             {holder ? (
               <div className="spoken">
-                <h1>{voice.mine ? words.mic.mine : words.mic.speaking(holder.name)}</h1>
-                {!voice.mine && holder.host && <span className="badge">{words.person.host}</span>}
+                <h1>{voice.mine ? words.mic.mine : hidden.has(holder.id) ? words.mic.someone : words.mic.speaking(holder.name)}</h1>
+                {!voice.mine && holder.host && !hidden.has(holder.id) && <span className="badge">{words.person.host}</span>}
                 <p>{!voice.mine ? words.circle.meanwhile : voice.open ? words.mic.open : words.mic.opening}</p>
                 {voice.mine && voice.turnsOffIn !== null ? (
                   <>
@@ -361,6 +361,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
           moments={room.moments.filter((m) => m.personId === person.id)}
           online={online}
           canReport={!solo && lit && person.lit && !person.out}
+          onOwner={onOwner}
           // The owner may act on anyone; a host, only on those who don't host.
           canRemove={hosting && (room.me.role === 'owner' || !person.host)}
           speaking={mic?.status === 'held' && mic.holderId === person.id}
@@ -382,6 +383,7 @@ interface SheetProps {
   moments: Moment[]
   online: boolean
   canReport: boolean
+  onOwner?: () => void
   canRemove: boolean
   speaking: boolean
   send: (message: ClientMessage) => boolean
@@ -390,7 +392,7 @@ interface SheetProps {
 }
 
 function PersonSheet(props: SheetProps) {
-  const { person, mine, moments, online, canReport, canRemove, speaking, send, onHide, onClose } = props
+  const { person, mine, moments, online, canReport, onOwner, canRemove, speaking, send, onHide, onClose } = props
   const [step, setStep] = useState<'look' | 'report' | 'remove'>('look')
   const [note, setNote] = useState('')
   const name = mine ? words.person.you : person.name
@@ -434,9 +436,22 @@ function PersonSheet(props: SheetProps) {
               {words.person.hide}
             </button>
           )}
-          {canReport && !mine && (
+          {canReport && !mine && !person.owner && (
             <button type="button" className="quiet" onClick={() => setStep('report')}>
               {words.person.report}
+            </button>
+          )}
+          {canReport && !mine && person.owner && <p className="aside">{words.person.ownerNote}</p>}
+          {onOwner && (
+            <button
+              type="button"
+              className="quiet"
+              onClick={() => {
+                onClose()
+                onOwner()
+              }}
+            >
+              {words.person.ownerPage}
             </button>
           )}
           <button type="button" className="button" onClick={onClose}>
@@ -603,11 +618,14 @@ export function Night() {
   )
 }
 
-export function Removed() {
+export function Removed({ onBack }: { onBack: () => void }) {
   return (
     <main className="screen">
       <section className="panel">
         <h1>{words.removed}</h1>
+        <button type="button" className="button" onClick={onBack}>
+          {words.removedBack}
+        </button>
       </section>
     </main>
   )

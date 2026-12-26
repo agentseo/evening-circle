@@ -13,10 +13,13 @@ export interface Voice {
    * holder's sound is really arriving.
    */
   reconcile(room: string, holder: string | null, isPresent: (voiceId: string) => boolean): Promise<boolean>
+  /** Puts someone out, and with them every pass they were given before, used or not. */
+  expel(room: string, voiceId: string): Promise<void>
   close(room: string): Promise<void>
 }
 
-const TOKEN_TTL = '10m'
+/** Only for coming in, which happens at once. A pass nobody used must not lie around. */
+const TOKEN_TTL = '2m'
 const LISTENER = { canSubscribe: true, canPublish: false, canPublishData: false, canPublishSources: [] }
 const SPEAKER = { ...LISTENER, canPublish: true, canPublishSources: [TrackSource.MICROPHONE] }
 
@@ -52,18 +55,23 @@ export class LiveKitVoice implements Voice {
     if (strangers.length === 0 && intruders.length === 0) return audible
 
     await Promise.all([
-      ...strangers.map((p) => this.#remove(room, p.id)),
+      ...strangers.map((p) => this.expel(room, p.id)),
       ...intruders.map(async (p) => {
         try {
           await this.#rooms.updateParticipant(room, p.id, { permission: LISTENER })
         } catch {
-          await this.#remove(room, p.id)
+          await this.expel(room, p.id)
         }
       }),
     ])
     const after = await this.#list(room)
     if (after.some((p) => !isPresent(p.id) || mayNotSpeak(p))) throw new Error('The voice room still has an open microphone')
     return audible
+  }
+
+  async expel(room: string, voiceId: string): Promise<void> {
+    const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000))
+    await unlessMissing(this.#rooms.removeParticipant(room, voiceId, { revokeTokenTs }), undefined)
   }
 
   async close(room: string): Promise<void> {
@@ -75,10 +83,6 @@ export class LiveKitVoice implements Voice {
     return people.map((p) => ({ id: p.identity, canPublish: p.permission?.canPublish ?? false, hasTrack: p.tracks.length > 0 }))
   }
 
-  async #remove(room: string, voiceId: string): Promise<void> {
-    const revokeTokenTs = BigInt(Math.floor(Date.now() / 1000))
-    await unlessMissing(this.#rooms.removeParticipant(room, voiceId, { revokeTokenTs }), undefined)
-  }
 }
 
 interface Listed {
