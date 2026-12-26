@@ -89,6 +89,20 @@ try {
   await says(ana, 'The river was warm.')
   // Nothing written tonight disappears: it can be scrolled back to.
   const long = 'A long walk home, slowly, along the canal and past the market. '.repeat(4).trim()
+  // The keyboard leaves little room, and what was said last still has to be seen above a long new text.
+  const box = ana.getByPlaceholder('A good moment from my day…')
+  for (const height of [330, 260]) {
+    await box.fill(long)
+    await ana.setViewportSize({ width: 360, height })
+    await ana.waitForTimeout(300)
+    await shot(ana, `a4-keyboard-${height}`)
+    for (const part of [box, ana.getByRole('button', { name: 'Share' }), ana.locator('.thread')]) {
+      const area = await part.boundingBox()
+      assert.ok(area && area.y >= 0 && area.height > 40 && area.y + area.height <= height, `all is in sight above a keyboard, ${height}`)
+    }
+  }
+  await box.fill('')
+  await ana.setViewportSize({ width: 360, height: 640 })
   for (const text of [long, 'Tea with ginger.']) {
     await ana.getByPlaceholder('A good moment from my day…').fill(text)
     await ana.getByPlaceholder('A good moment from my day…').press('Enter')

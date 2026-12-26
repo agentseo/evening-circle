@@ -6,7 +6,7 @@ import { afterEach, test } from 'node:test'
 import { Circles, calendarEvent } from '../src/server/circles.ts'
 import { type Connection, Room } from '../src/server/room.ts'
 import { Store } from '../src/server/store.ts'
-import { CLOSE, LIMITS, type ServerMessage } from '../src/shared/protocol.ts'
+import { CLOSE, LIMITS, cleanMoment, type ServerMessage } from '../src/shared/protocol.ts'
 
 const MIN = 60_000
 const start = Date.UTC(2026, 11, 26, 16, 0)
@@ -360,6 +360,11 @@ test('a practice circle nobody starts is forgotten', () => {
   clock.now += 61 * MIN
   circles.sweep()
   assert.equal(store.findBooking(key), null)
+})
+
+test('a moment keeps its lines, without the empty ones', () => {
+  assert.equal(cleanMoment(' Rain.\r\n\n  Tea \t with\u0007 ginger. \n'), 'Rain.\nTea with ginger.')
+  assert.equal(cleanMoment(' \n '), '')
 })
 
 test('the calendar event reminds an hour and five minutes ahead', () => {

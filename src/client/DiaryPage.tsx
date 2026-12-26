@@ -139,9 +139,11 @@ function Evenings({ entries, onOpen }: ListProps) {
 function Calendar({ entries, onOpen }: ListProps) {
   const days = groupBy(entries, (entry) => dayKey(entry.startedAt))
   const [day, setDay] = useState(() => dayKey(entries[0]?.startedAt ?? Date.now()))
-  const [month, setMonth] = useState(() => monthOf(day))
+  const [chosen, setMonth] = useState(() => monthOf(day))
   const first = monthOf(entries.at(-1)?.startedAt ?? Date.now())
   const last = Math.max(monthOf(Date.now()), monthOf(entries[0]?.startedAt ?? 0))
+  // Its evenings may have been deleted on another device.
+  const month = Math.min(Math.max(chosen, first), last)
   const today = dayKey(Date.now())
   const start = new Date(month)
   const dates = Array.from({ length: new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate() }, (_, i) =>

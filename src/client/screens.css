@@ -93,6 +93,11 @@ input[type='time'] { color-scheme: dark; }
 .send svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .change { color: var(--flame); }
 
+/* The keyboard is open: whoever writes still sees what was said last, and the button. */
+[data-tight] .panel[data-thread] { height: 100%; overflow-y: auto; }
+[data-tight] .panel > .thread-box { min-height: 5rem; }
+[data-tight] .message textarea { max-height: 5.2rem; }
+
 /* On a short screen the first page gives up some of the sky, so that its last line is in sight. */
 @media (max-height: 700px) {
   .front .field { min-height: 6.5rem; }

@@ -558,15 +558,19 @@ function Thread({ moments, meId, people, answered, onHear }: ThreadProps) {
   const following = useRef(true)
   const [behind, setBehind] = useState(false)
   const last = moments.at(-1)
+  const newest = useRef(0)
   const toEnd = useCallback(() => {
     following.current = true
     setBehind(false)
     if (box.current) box.current.scrollTop = box.current.scrollHeight
   }, [])
   useLayoutEffect(() => {
-    if (following.current || last?.personId === meId) toEnd()
-    else setBehind(true)
-  }, [last?.id, last?.personId, meId, toEnd])
+    // Someone's words may also have been taken out: that is nothing new.
+    const isNew = last !== undefined && last.at > newest.current
+    newest.current = Math.max(newest.current, last?.at ?? 0)
+    if (following.current || (isNew && last.personId === meId)) toEnd()
+    else if (isNew) setBehind(true)
+  }, [last?.id, last?.at, last?.personId, meId, toEnd])
   // The keyboard opens, or the screen turns.
   useEffect(() => {
     if (!box.current) return

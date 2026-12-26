@@ -75,6 +75,12 @@ export function App() {
     enter(null)
   }, [room.end, session, enter, home])
 
+  // Deleted on another device while it was open here: its step of the history goes too.
+  const gone = account !== undefined && place.entry !== undefined && !entries.some((e) => e.id === place.entry)
+  useEffect(() => {
+    if (gone) back()
+  }, [gone, back])
+
   const circle = room.room?.circle
   const left = room.room?.people.find((p) => p.id === room.room?.me.id)?.out ?? false
   const wasThere = room.room?.people.find((p) => p.id === room.room?.me.id)?.lit ?? false

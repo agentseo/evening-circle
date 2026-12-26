@@ -123,9 +123,8 @@ export function cleanName(raw: string): string {
   return raw.replace(/[\p{C}\s]+/gu, ' ').trim()
 }
 
-export function cleanMoment(raw: string): string {
-  return raw.replace(/[\p{C}\s]+/gu, ' ').trim()
-}
+/** Lines stay lines, empty ones go. */
+export const cleanMoment = (raw: string): string => raw.split(/\r\n?|\n/).map(cleanName).filter(Boolean).join('\n')
 
 const LINK = /(?:https?:|www\.|\b[a-z0-9-]+\.(?:com|net|org|io|me|co|xyz|app|gg|ly|ru|th|dev|link|info|shop|site|online)\b)/i
 
