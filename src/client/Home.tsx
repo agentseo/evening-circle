@@ -21,6 +21,8 @@ interface HomeProps extends Circles {
   onMake: () => void
   /** Opens last night's page of the diary. */
   onMorning: (entryId: string) => void
+  onFilm: () => void
+  onSignIn: () => void
   tabs: ReactNode
 }
 
@@ -28,8 +30,8 @@ interface HomeProps extends Circles {
 const nearest = (circles: Listed[]) =>
   circles.find((c) => c.mine === 'going') ?? circles.find((c) => c.mine === null) ?? circles[0]
 
-export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, onAll, onMake, onMorning, tabs }: HomeProps) {
-  const { account } = useAccount()
+export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, onAll, onMake, onMorning, onFilm, onSignIn, tabs }: HomeProps) {
+  const { account, canSignIn, film } = useAccount()
   const { entries } = useDiary()
   const last = lastNight(entries, Date.now())
   const morning = last && !last.morning.trim() && (
@@ -40,6 +42,12 @@ export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, 
   const alone = (className: string) => (
     <button type="button" className={className} onClick={onAlone}>
       {words.home.alone}
+    </button>
+  )
+  // Whoever has an account knows what this is.
+  const watch = !account && film && (
+    <button type="button" className="quiet" onClick={onFilm}>
+      {words.home.film}
     </button>
   )
   const unreachable = offline && !circles
@@ -69,6 +77,11 @@ export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, 
   return (
     <main className="screen">
       <Field people={[WELCOME, ...coming]} meId={WELCOME.id} breathingFrom={null} now={Date.now} speakerId={null} hidden={NOBODY} flare={0} />
+      {!account && canSignIn && (
+        <button type="button" className="button corner" onClick={onSignIn}>
+          {words.home.signIn}
+        </button>
+      )}
       <section className="panel">
         {unreachable ? (
           <>
@@ -80,12 +93,13 @@ export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, 
         ) : (
           <>
             {circle ? (
-              <Nearest circle={circle} now={now()} guest={!account} alone={alone} onJoin={onJoin} onEnter={onEnter} />
+              <Nearest circle={circle} now={now()} guest={!account} alone={alone} watch={watch} onJoin={onJoin} onEnter={onEnter} />
             ) : (
               <>
                 <h1>{words.home.none}</h1>
                 <p>{words.home.noneHint}</p>
                 {alone('primary')}
+                {watch}
               </>
             )}
             <div className="two">
@@ -113,11 +127,12 @@ interface NearestProps {
   now: number
   guest: boolean
   alone: (className: string) => ReactNode
+  watch: ReactNode
   onJoin: (circleId: string) => void
   onEnter: (circleId: string) => void
 }
 
-function Nearest({ circle, now, guest, alone, onJoin, onEnter }: NearestProps) {
+function Nearest({ circle, now, guest, alone, watch, onJoin, onEnter }: NearestProps) {
   const { id, mine, kind, startsAt, booked } = circle
   const phase = phaseAt(circle, now)
   const begun = phase === 'silence' || phase === 'circle'
@@ -145,7 +160,12 @@ function Nearest({ circle, now, guest, alone, onJoin, onEnter }: NearestProps) {
           {going ? words.circles.comeIn : words.home.join}
         </button>
       )}
-      {!aloneFirst && !going && alone('quiet')}
+      {guest && (
+        <div className="hints">
+          {watch}
+          {!aloneFirst && alone('quiet')}
+        </div>
+      )}
     </>
   )
 }

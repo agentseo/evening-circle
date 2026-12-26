@@ -43,6 +43,10 @@
 .rows span { color: var(--soft); font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .two { display: flex; flex-wrap: wrap; justify-content: center; gap: .4rem .8rem; }
+.hints { display: flex; flex-wrap: wrap; justify-content: center; }
+.hints .quiet { padding: 0 .6rem; }
+.corner { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + .8rem); right: calc(env(safe-area-inset-right) + 1rem); padding: 0 1.2rem; }
+.film { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; background: #000; }
 .link { user-select: all; color: var(--text); }
 
 /* Making a circle. */

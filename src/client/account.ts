@@ -6,13 +6,14 @@ interface State {
   account: MyAccount | null | undefined
   canSignIn: boolean
   google: boolean
+  film: string | null
   /** The first question about the account got no answer. */
   failed: boolean
 }
 
 export type SignInError = 'email' | 'code' | 'spent' | 'slow-down' | 'mail' | 'network' | 'google'
 
-let state: State = { account: undefined, canSignIn: false, google: false, failed: false }
+let state: State = { account: undefined, canSignIn: false, google: false, film: null, failed: false }
 const listeners = new Set<() => void>()
 /** An answer to an older question must not bring back an account that has since left. */
 let asked = 0
@@ -49,7 +50,7 @@ export async function loadAccount(): Promise<boolean> {
   const response = await call('/api/me')
   const me = response?.ok ? ((await response.json().catch(() => null)) as MeResponse | null) : null
   if (mine !== asked) return me !== null
-  if (me) publish({ account: me.account, canSignIn: me.canSignIn, google: me.google })
+  if (me) publish({ account: me.account, canSignIn: me.canSignIn, google: me.google, film: me.film })
   else if (state.account === undefined) publish({ failed: true })
   return me !== null
 }

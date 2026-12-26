@@ -173,7 +173,7 @@ try {
     fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }).then((r) => r.status),
   )
   assert.equal(left, 200)
-  await mika.getByRole('button', { name: 'Join the circle' }).or(mika.getByText('Try it alone first')).first().waitFor({ timeout: 8_000 })
+  await mika.getByRole('button', { name: 'Join the circle' }).or(mika.getByText('Try it now, 3 minutes')).first().waitFor({ timeout: 8_000 })
   await mika.screenshot({ path: `${SHOTS}/h7-signed-out.png` })
 
   // The place moves to another device. The old one is told so, and is not sent to sleep.

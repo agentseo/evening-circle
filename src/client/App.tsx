@@ -8,6 +8,7 @@ import { boundaries, phaseAt } from '../shared/phase.ts'
 import { morningAfter, nightOf, pageOf, useDiary } from './diary.ts'
 import { dropDiary, leaveDiary, useDiaryAccount } from './diary-sync.ts'
 import { DiaryPage, EntryPage } from './DiaryPage.tsx'
+import { Film } from './Film.tsx'
 import { Home } from './Home.tsx'
 import { OwnerPage } from './OwnerPage.tsx'
 import { NextEvening, Night } from './Night.tsx'
@@ -25,7 +26,7 @@ import { words } from './words.ts'
 const SKIPPED_MS = 10 * 60_000
 
 export function App() {
-  const { account, failed } = useAccount()
+  const { account, failed, film } = useAccount()
   const { entries } = useDiary()
   useDiaryAccount(account === undefined ? undefined : (account?.diary ?? null))
   const [saved, setSaved] = useState<Session | null>(() => sessionSlot.read())
@@ -236,6 +237,7 @@ export function App() {
         />
       )
     }
+    if (place.film && film) return <Film src={film} onBack={back} tabs={tabs} />
     if (place.list) {
       return (
         <CircleList
@@ -267,6 +269,8 @@ export function App() {
         onAll={() => open({ tab, list: true })}
         onMake={() => open({ tab, make: true })}
         onMorning={onDiary}
+        onFilm={() => open({ tab, film: true })}
+        onSignIn={() => toTab('you')}
         tabs={tabs}
       />
     )

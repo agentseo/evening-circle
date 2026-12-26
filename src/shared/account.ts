@@ -58,6 +58,8 @@ export interface MeResponse {
   canSignIn: boolean
   /** People may come in with their Google account. */
   google: boolean
+  /** Where the film about the circle is, if this server has one. */
+  film: string | null
 }
 
 /** Whom the page believes to be signed in. Another tab may have changed the cookie since. */

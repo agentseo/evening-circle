@@ -14,6 +14,8 @@ export interface Place {
   /** All circles, or making one's own. */
   list?: boolean
   make?: boolean
+  /** The film about the circle. */
+  film?: boolean
   /** What the rules are being agreed to for. */
   agree?: { to: 'alone' } | { to: 'join'; circle: string } | { to: 'make'; startsAt: number; open: boolean }
 }

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import type { IncomingMessage } from 'node:http'
 import { join } from 'node:path'
 import fastifyStatic from '@fastify/static'
@@ -46,11 +46,13 @@ export interface AppOptions {
   accounts?: Accounts | null
   /** The address people open, when it is known. */
   publicUrl?: string | null
+  /** A folder open to everyone. `about.mp4` in it is the film about the circle; it can be replaced at any time. */
+  mediaDir?: string | null
   now?: () => number
 }
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
-  const { store, eveningAt, daily = false, voice = null, accounts = null, publicUrl = null, now = Date.now } = options
+  const { store, eveningAt, daily = false, voice = null, accounts = null, publicUrl = null, mediaDir = null, now = Date.now } = options
   // Request logs would carry room ids and timing of real people, so only failures are reported.
   const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096, trustProxy: ['loopback', 'uniquelocal'] })
   const circles = new Circles(store, eveningAt, now, voice, accounts, daily)
@@ -195,9 +197,15 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   }
 
   // The one question that is not asked on anybody's behalf: it finds out whose cookie this is now.
+  /** The address changes with the file, so nobody is shown an old one. */
+  const film = () => {
+    const file = mediaDir && statSync(join(mediaDir, 'about.mp4'), { throwIfNoEntry: false })
+    return file ? `/media/about.mp4?v=${Math.floor(file.mtimeMs)}` : null
+  }
+
   app.get('/api/me', async (request): Promise<MeResponse> => {
     const account = await whoseCookie(request.headers.cookie)
-    return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false, google: accounts?.google ?? false }
+    return { account: (account && accounts?.mine(account.id)) ?? null, canSignIn: accounts?.canSignIn ?? false, google: accounts?.google ?? false, film: film() }
   })
 
   app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
@@ -313,6 +321,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   })
 
   if (existsSync(DIST)) await app.register(fastifyStatic, { root: DIST })
+  if (mediaDir) await app.register(fastifyStatic, { root: mediaDir, prefix: '/media/', decorateReply: false })
 
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 })
   const alive = new WeakSet<WebSocket>()

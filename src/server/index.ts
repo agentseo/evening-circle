@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Accounts } from './accounts.ts'
 import { createApp } from './app.ts'
 import { type Mail, createMail } from './mail.ts'
@@ -11,6 +11,8 @@ import { LiveKitVoice, type Voice } from './voice.ts'
 process.umask(0o077)
 const dataDir = process.env.DATA_DIR ?? 'data'
 mkdirSync(dataDir, { recursive: true })
+const mediaDir = resolve(dataDir, 'media')
+mkdirSync(mediaDir, { recursive: true })
 
 const publicUrl = process.env.PUBLIC_URL || null
 const accounts = await Accounts.open({
@@ -27,6 +29,7 @@ const app = await createApp({
   voice: voice(),
   accounts,
   publicUrl,
+  mediaDir,
 })
 
 const address = await app.listen({
