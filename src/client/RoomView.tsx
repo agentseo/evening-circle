@@ -72,7 +72,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
     void keepAwake(true)
     return () => void keepAwake(false)
   }, [staying])
-  useBells(phase, lit && !out)
+  useBells(phase, lit && !out && !leaving)
 
   // Asked for once, a lamp is lit as soon as there is a connection to light it over.
   const wantsLight = useRef(false)
