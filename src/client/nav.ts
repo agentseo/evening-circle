@@ -40,8 +40,10 @@ export function useNav() {
   const [place, setPlace] = useState(HOME)
   const step = useRef<Step>(ROOT)
   const held = useRef(false)
-  /** Where to go once the browser has stepped back. */
+  /** The browser steps back in its own time. Until then this is where it is going, and everything else waits. */
   const next = useRef<Place | null>(null)
+  const waiting = useRef<(() => void)[]>([])
+  const backAt = useRef(0)
 
   const keep = useCallback((to: Step, how: 'push' | 'replace') => {
     if (how === 'push') history.pushState(to, '', location.pathname)
@@ -56,6 +58,20 @@ export function useNav() {
     },
     [keep],
   )
+
+  const arrive = useCallback(
+    (place: Place) => {
+      next.current = null
+      keep({ ...step.current, place }, 'replace')
+      while (!next.current && waiting.current.length > 0) waiting.current.shift()?.()
+    },
+    [keep],
+  )
+  /** One at a time: two steps back at once would lead out of the app. */
+  const inTurn = useCallback((act: () => void) => {
+    if (next.current) waiting.current.push(act)
+    else act()
+  }, [])
 
   useEffect(() => {
     /** The first screen goes under the invitation, for "back". */
@@ -73,15 +89,17 @@ export function useNav() {
       if (circle && !held.current) return invited(circle)
       const to = (event.state as Step | null) ?? ROOT
       const after = next.current
-      next.current = null
+      if (after) {
+        step.current = to
+        return arrive(after)
+      }
       if (held.current && !to.held) return keep({ place: HOME, depth: to.depth + 1, held: true }, 'push')
       step.current = to
-      if (after) keep({ ...to, place: after }, 'replace')
-      else setPlace(to.place)
+      setPlace(to.place)
     }
     window.addEventListener('popstate', moved)
     return () => window.removeEventListener('popstate', moved)
-  }, [keep, push])
+  }, [keep, push, arrive])
 
   /** Steps back to this depth, so that no used-up screens are left for "back" to walk through. */
   const unwind = useCallback(
@@ -89,37 +107,51 @@ export function useNav() {
       setPlace(to)
       scrollTo(0, 0)
       if (step.current.depth > depth) {
-        next.current = to
+        const target = { ...to }
+        next.current = target
         history.go(depth - step.current.depth)
+        // Should the browser never answer, the app must not stand still.
+        setTimeout(() => next.current === target && arrive(target), 1_000)
       } else keep({ ...step.current, place: to }, 'replace')
     },
-    [keep],
+    [keep, arrive],
   )
 
   return {
     place,
     /** Opens a screen above this one. */
-    open: push,
+    open: useCallback((to: Place) => inTurn(() => push(to)), [inTurn, push]),
     /** From any other tab, "back" leads to the circle. */
     toTab: useCallback(
-      (tab: Tab) => {
-        if (isTab(step.current.place, tab)) return
-        if (tab === 'circle') unwind(0, HOME)
-        else if (step.current.depth === 0) push({ tab })
-        else unwind(1, { tab })
-      },
-      [push, unwind],
+      (tab: Tab) =>
+        inTurn(() => {
+          if (isTab(step.current.place, tab)) return
+          if (tab === 'circle') unwind(0, HOME)
+          else if (step.current.depth === 0) push({ tab })
+          else unwind(1, { tab })
+        }),
+      [inTurn, push, unwind],
     ),
-    home: useCallback(() => unwind(0, HOME), [unwind]),
-    back: useCallback(() => history.back(), []),
+    home: useCallback(() => inTurn(() => unwind(0, HOME)), [inTurn, unwind]),
+    back: useCallback(() => {
+      // A second tap on the same arrow must not go one step further.
+      if (next.current || step.current.depth === 0 || Date.now() - backAt.current < 400) return
+      backAt.current = Date.now()
+      history.back()
+    }, []),
     /** While the lamp is lit, "back" stays in the room. */
     hold: useCallback(
       (on: boolean) => {
         if (on === held.current) return
         held.current = on
-        if (on) push(HOME)
+        inTurn(() => {
+          if (held.current !== on) return
+          if (on) push(HOME)
+          // The step that guarded the room has done its work.
+          else if (step.current.held && isTab(step.current.place, 'circle')) unwind(0, HOME)
+        })
       },
-      [push],
+      [inTurn, push, unwind],
     ),
   }
 }

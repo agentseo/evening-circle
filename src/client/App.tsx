@@ -35,6 +35,8 @@ export function App() {
   const me = account?.id ?? null
   const night = lastNight?.of === me ? lastNight : null
   const { place, open, toTab, home, back, hold } = useNav()
+  /** Asks about the circle on the screen anew. */
+  const [tries, setTries] = useState(0)
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
 
@@ -120,6 +122,7 @@ export function App() {
   if (account === undefined) return failed ? <Unreachable /> : <main className="screen" />
 
   const settle = (next: Session) => {
+    setNight(null)
     enter(next)
     home()
   }
@@ -130,7 +133,8 @@ export function App() {
     if ('key' in result) return settle({ circleId: id, key: result.key, accountId: account?.id ?? null })
     if (result.error === 'sign-in') return void loadAccount()
     // The circle's own page tells what has become of it.
-    open({ tab: 'circle', circle: id })
+    if (place.circle === id) setTries((n) => n + 1)
+    else open({ tab: 'circle', circle: id })
   }
   const front = tab === 'circle' && Object.keys(place).length === 1
   const mine = (circles ?? []).filter((c) => c.mine === 'going' && c.kind === 'evening' && c.id !== session?.circleId)
@@ -138,7 +142,7 @@ export function App() {
     <Tabs
       current={tab}
       onOpen={toTab}
-      waiting={front ? (session ? mine : []) : session && circle && !left ? [circle, ...mine] : mine}
+      waiting={front ? (session || night ? mine : []) : session && circle && !left ? [circle, ...mine] : mine}
       now={session ? room.now : seen.now}
       onEnter={comeIn}
     />
@@ -201,9 +205,8 @@ export function App() {
       const id = place.circle
       return (
         <CirclePage
-          key={id}
+          key={`${id} ${me} ${tries}`}
           id={id}
-          accountId={account?.id ?? null}
           onJoin={() => open({ tab, agree: { to: 'join', circle: id } })}
           onEnter={() => comeIn(id)}
           onBack={back}
@@ -224,7 +227,7 @@ export function App() {
       )
     }
   }
-  if (night) {
+  if (night && !session) {
     return <Night practice={night.practice} entry={pageOf(night.circleId)} exits={{ onDiary, onHome: () => setNight(null), tabs }} />
   }
   if (!session) {
@@ -247,6 +250,7 @@ export function App() {
       {/* The voices go on while the owner looks at a report. */}
       <div style={{ display: owning ? 'none' : 'contents' }}>
         <RoomView
+          key={session.circleId}
           {...room}
           session={session}
           tabs={tabs}

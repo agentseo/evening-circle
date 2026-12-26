@@ -21,6 +21,9 @@ function stateOf(circle: Listed, now: number): string {
   return circle.mine ? words.circles.withMe(others) : words.home.coming(others)
 }
 
+/** Too late to join, and its time is free again. */
+const isLate = (circle: Listed, now: number) => ['farewell', 'closed'].includes(phaseAt(circle, now))
+
 interface ListProps {
   circles: Listed[] | null
   now: () => number
@@ -60,8 +63,6 @@ export function CircleList({ circles, now, onCircle, onMake, onBack, tabs }: Lis
 
 interface PageProps {
   id: string
-  /** Changes when the person signs in or out, and the page asks again. */
-  accountId: string | null
   onJoin: () => void
   onEnter: () => void
   onBack: () => void
@@ -69,14 +70,14 @@ interface PageProps {
 }
 
 /** One circle before coming in. An invitation leads here. */
-export function CirclePage({ id, accountId, onJoin, onEnter, onBack, tabs }: PageProps) {
+export function CirclePage({ id, onJoin, onEnter, onBack, tabs }: PageProps) {
   const [seen, setSeen] = useState<Awaited<ReturnType<typeof lookAt>> | 'loading' | 'offline'>('loading')
   const load = useCallback(() => lookAt(id).then(setSeen, () => setSeen('offline')), [id])
   useEffect(() => {
     void load()
     const timer = setInterval(load, 10_000)
     return () => clearInterval(timer)
-  }, [load, accountId])
+  }, [load])
 
   if (seen === 'loading') return <main className="page">{tabs}</main>
   if (seen === 'offline' || seen === null) {
@@ -96,7 +97,7 @@ export function CirclePage({ id, accountId, onJoin, onEnter, onBack, tabs }: Pag
   }
 
   const { circle, by, now } = seen
-  const late = ['farewell', 'closed'].includes(phaseAt(circle, now))
+  const late = isLate(circle, now)
   return (
     <main className="page">
       <Top title={titleOf(circle, now)} onBack={onBack} />
@@ -180,7 +181,7 @@ export function MakeCircle({ circles, now, onNext, onCircle, onBack, tabs }: Mak
   const startsAt = Date.parse(`${day} ${time}`)
   const early = !(startsAt >= now() + OWN.soonest)
   const taken = open
-    ? circles.find((c) => c.open && c.kind === 'evening' && c.startsAt !== null && Math.abs(c.startsAt - startsAt) < OWN.apart)
+    ? circles.find((c) => c.open && c.kind === 'evening' && c.startsAt !== null && Math.abs(c.startsAt - startsAt) < OWN.apart && !isLate(c, now()))
     : undefined
 
   const submit = (event: FormEvent) => {

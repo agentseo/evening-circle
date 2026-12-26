@@ -21,8 +21,9 @@ function publish(next: Partial<State>): void {
   for (const listener of listeners) listener()
 }
 
-/** Tells the server whom this page takes for the signed-in person, so it never acts for someone else. */
-export const asMe = (): Record<string, string> => (state.account ? { [ACCOUNT_HEADER]: state.account.id } : {})
+/** Tells the server whom this page takes for the signed-in person, so it never acts for someone else. A guest is nobody. */
+export const asMe = (): Record<string, string> =>
+  state.account === undefined ? {} : { [ACCOUNT_HEADER]: state.account?.id ?? '' }
 
 /** Null when the server could not be reached. */
 async function call(path: string, method = 'GET', body?: unknown): Promise<Response | null> {

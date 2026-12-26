@@ -85,7 +85,7 @@ export class Store {
       // Nobody could remove or report the people behind these, so they have to sign in and book again.
       this.#db.exec('DELETE FROM bookings WHERE circle_id IN (SELECT id FROM circles WHERE closed = 0)')
     }
-    this.#addColumn('circles', 'open', 'INTEGER NOT NULL DEFAULT 1')
+    if (this.#addColumn('circles', 'open', 'INTEGER NOT NULL DEFAULT 1')) this.#db.exec('UPDATE circles SET open = 0 WHERE solo = 1')
     this.#addColumn('circles', 'made', 'INTEGER NOT NULL DEFAULT 0')
     this.#addColumn('circles', 'made_by', 'TEXT')
     // How many of the reminders have been sent.

@@ -58,7 +58,18 @@ try {
   for (const tab of ['Diary', 'You', 'Circle', 'You', 'Diary']) await ana.getByRole('navigation').getByRole('button', { name: tab }).click()
   await ana.goBack()
   await says(ana, 'See you tomorrow, Ana')
-  assert.equal(await ana.evaluate(() => (history.state as { depth: number }).depth), 0)
+  const depth = () => ana.evaluate(() => (history.state as { depth: number }).depth)
+  assert.equal(await depth(), 0)
+  // Quick taps from deep inside don't lead out of the app.
+  await press(ana, 'All circles')
+  await ana.locator('.rows button').first().click()
+  await ana.evaluate(() => {
+    const tab = document.querySelector<HTMLButtonElement>('.menu button')
+    for (let i = 0; i < 3; i++) tab?.click()
+  })
+  await says(ana, 'See you tomorrow, Ana')
+  await ana.waitForTimeout(300)
+  assert.equal(await depth(), 0)
   const link = await ana.evaluate(() => navigator.clipboard.readText())
   assert.match(link, /\/#c=[\w-]{8}$/)
 
@@ -109,6 +120,17 @@ try {
   await ana.getByRole('button', { name: /Private/ }).click()
   await ana.getByRole('button', { name: 'Come in' }).waitFor()
   await shot(ana, 'o6-mine')
+  await press(ana, 'Come in')
+  await says(ana, 'See you tomorrow, Ana')
+
+  // Two rooms, one after another: nothing of the first is left in the second.
+  await press(ana, 'All circles')
+  await ana.getByRole('button', { name: /Tomorrow at 21:00.*You and one more/ }).filter({ hasNotText: 'Private' }).click()
+  await press(ana, 'Come in')
+  await says(ana, 'See you tomorrow, Ana')
+  assert.equal(await ana.getByText('The link is copied:').count(), 0)
+  await press(ana, 'All circles')
+  await ana.getByRole('button', { name: /Private/ }).click()
   await press(ana, 'Come in')
   await says(ana, 'See you tomorrow, Ana')
 
