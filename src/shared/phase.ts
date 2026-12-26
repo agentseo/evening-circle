@@ -19,6 +19,9 @@ export interface Timing {
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 
+/** Everyone who has a place is reminded this long before the start. */
+export const REMINDERS = [60 * MINUTE, 5 * MINUTE] as const
+
 /** When a circle of one's own may begin. */
 export const OWN = {
   step: 5 * MINUTE,

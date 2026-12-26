@@ -15,6 +15,7 @@ import { Removed, Replaced, RoomView } from './RoomView.tsx'
 import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
+import { forgetReminders } from './native.ts'
 import { useNav } from './nav.ts'
 import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
@@ -257,7 +258,9 @@ export function App() {
           }}
           onAll={() => open({ tab, list: true })}
           onCancel={async () => {
-            if (await cancelBooking(session.key)) enter(null)
+            if (!(await cancelBooking(session.key))) return
+            if (circle?.startsAt) void forgetReminders(circle.startsAt)
+            enter(null)
           }}
         />
       </div>

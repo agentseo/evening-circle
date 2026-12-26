@@ -192,6 +192,27 @@ export class Accounts implements People {
     )
   }
 
+  remind(accountIds: string[], { circleId, minutes }: { circleId: string; minutes: number }): void {
+    const { mail, publicUrl } = this.#o
+    if (!mail) return
+    const soon = minutes === 60 ? 'in an hour' : `in ${minutes} minutes`
+    const text = [
+      `Your circle starts ${soon}.`,
+      publicUrl && `Come in: ${new URL(publicUrl).origin}/#c=${circleId}`,
+      minutes > 15 ? 'If you can’t come, open the circle and press “I can’t come”.' : 'Finish up and come as you are.',
+    ]
+    const letters = accountIds.flatMap((id) => {
+      const to = this.#account(id).email
+      return to ? [{ to, subject: `Your circle starts ${soon}`, text: text.filter(Boolean).join('\n\n') }] : []
+    })
+    // One after another: a mail service may take a crowd at once for spam.
+    void (async () => {
+      for (const letter of letters) {
+        await mail(letter).catch((error) => console.error('A reminder could not be mailed:', reasonOf(error)))
+      }
+    })()
+  }
+
   /** Works for a deleted account too. False for the owner and for people we know nothing of. */
   setBlocked(id: string, blocked: boolean, by: string): boolean {
     if (id === this.#ownerId || !this.#isKnown(id)) return false

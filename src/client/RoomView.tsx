@@ -520,13 +520,18 @@ function PersonSheet(props: SheetProps) {
   )
 }
 
+/** In the app the phone itself reminds, without being asked to. */
 function Reminder({ startsAt }: { startsAt: number }) {
   const [set, setSet] = useState<boolean | null>(null)
+  const ask = useCallback(() => void remindBefore(startsAt).then(setSet), [startsAt])
+  useEffect(ask, [ask])
   return (
     <>
-      <button type="button" className="button" onClick={async () => setSet(await remindBefore(startsAt))}>
-        {words.booked.remind}
-      </button>
+      {set === false && (
+        <button type="button" className="button" onClick={ask}>
+          {words.booked.remind}
+        </button>
+      )}
       {set !== null && (
         <p className="aside" role="status">
           {set ? words.booked.reminderSet : words.booked.reminderRefused}

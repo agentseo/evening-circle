@@ -1,6 +1,6 @@
 import type { Role } from '../shared/account.ts'
 import type { Level } from '../shared/growth.ts'
-import { DURATIONS, type Phase, latestFarewell, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
+import { DURATIONS, type Phase, REMINDERS, latestFarewell, nextBoundary, phaseAt, planFarewell } from '../shared/phase.ts'
 import {
   CLOSE,
   type CircleInfo,
@@ -33,6 +33,8 @@ export interface People {
   finished(circleId: string, people: { accountId: string; spoke: boolean; hears: number; heard: number }[]): void
   removed(accountId: string, about: { circleId: string; by: string; name: string }): void
   reported(accountId: string, about: { circleId: string; by: string; name: string; note: string }): void
+  /** The circle they have a place in starts soon. */
+  remind(accountIds: string[], about: { circleId: string; minutes: number }): void
 }
 
 interface Member {
@@ -71,6 +73,8 @@ function unlessItFails(work: () => void): void {
   }
 }
 
+/** The clock is looked at once a minute. */
+const REMINDER_LATE_MS = 3 * 60_000
 const RATE = { messages: 20, windowMs: 10_000 }
 
 /** One live circle. Everything people write lives only in this object. */
@@ -140,6 +144,23 @@ export class Room {
   placeOf(accountId: string): 'going' | 'left' | null {
     const place = this.#of(accountId)?.booking
     return place ? (place.out ? 'left' : 'going') : null
+  }
+
+  /** Tells those who aren't here yet that it starts soon: each time once, even after a restart. */
+  remind(): void {
+    const { startsAt, kind } = this.#circle
+    if (startsAt === null || kind !== 'evening') return
+    const left = startsAt - this.#now()
+    const due = REMINDERS.filter((before) => left <= before).length
+    const before = REMINDERS[due - 1]
+    // Kept first: a letter lost is better than a letter every minute.
+    if (before === undefined || left <= 0 || !this.#store.markReminded(this.id, due)) return
+    // The circle was made, or the server woke up, long after this moment: "in an hour" would no longer be true.
+    if (before - left > REMINDER_LATE_MS) return
+    const away = [...this.#members.values()].flatMap(({ booking, connection }) =>
+      booking.accountId !== null && !booking.lit && !connection ? [booking.accountId] : [],
+    )
+    if (away.length > 0) this.#people?.remind(away, { circleId: this.id, minutes: before / 60_000 })
   }
 
   /** Who invites to a private circle: the name its maker goes by there. */

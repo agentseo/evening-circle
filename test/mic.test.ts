@@ -266,7 +266,7 @@ test('a host takes the microphone back, or takes the speaker out of the circle',
     isBlocked: () => false,
     finished() {},
     removed() {},
-    reported() {},
+    reported() {}, remind() {},
   }
   clock.now = start - MIN
   const room = new Room(circle, store, () => {}, () => clock.now, voice, people)

@@ -1,4 +1,4 @@
-import { DURATIONS, OWN, boundaries } from '../shared/phase.ts'
+import { DURATIONS, OWN, REMINDERS, boundaries } from '../shared/phase.ts'
 import { LIMITS, type Listed } from '../shared/protocol.ts'
 import { type People, Room } from './room.ts'
 import type { CircleRow, Store } from './store.ts'
@@ -40,6 +40,7 @@ export class Circles {
       } catch (error) {
         console.error('Old names could not be deleted yet:', error)
       }
+      this.remind()
     }, 60_000)
     this.#sweeper.unref()
   }
@@ -133,6 +134,17 @@ export class Circles {
     for (const room of this.#rooms.values()) room.roleChanged(accountId)
   }
 
+  /** Runs every minute. */
+  remind(): void {
+    for (const room of this.#rooms.values()) {
+      try {
+        room.remind()
+      } catch (error) {
+        console.error('People could not be reminded:', error)
+      }
+    }
+  }
+
   /** Names and keys are deleted an hour after the circle closes, or if a practice circle never began. */
   sweep(): void {
     for (const circle of this.#store.neverStarted(this.#now() - KEEP_NAMES_MS)) this.#rooms.get(circle.id)?.end()
@@ -172,11 +184,13 @@ export function calendarEvent(circle: CircleRow, url: string, now: number): stri
     'SUMMARY:Evening Circle',
     `DESCRIPTION:Finish up and come as you are. ${url}`,
     `URL:${url}`,
-    'BEGIN:VALARM',
-    'ACTION:DISPLAY',
-    'DESCRIPTION:The circle starts in 15 minutes. Time to wrap up.',
-    'TRIGGER:-PT15M',
-    'END:VALARM',
+    ...REMINDERS.flatMap((before) => [
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:The circle starts in ${before / 60_000} minutes.`,
+      `TRIGGER:-PT${before / 60_000}M`,
+      'END:VALARM',
+    ]),
     'END:VEVENT',
     'END:VCALENDAR',
     '',

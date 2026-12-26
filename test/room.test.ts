@@ -348,12 +348,13 @@ test('a practice circle nobody starts is forgotten', () => {
   assert.equal(store.findBooking(key), null)
 })
 
-test('the calendar event reminds 15 minutes ahead', () => {
+test('the calendar event reminds an hour and five minutes ahead', () => {
   const { store, circle } = setup()
   const event = calendarEvent(store.circle(circle.id) ?? circle, 'https://example.org/', start) ?? ''
   assert.match(event, /DTSTART:20261226T160000Z/)
   assert.match(event, /DTEND:20261226T162000Z/)
-  assert.match(event, /TRIGGER:-PT15M/)
+  assert.match(event, /TRIGGER:-PT60M/)
+  assert.match(event, /TRIGGER:-PT5M/)
 })
 
 /** An evening somebody made, with people in it and an ear for what is told about them. */
@@ -369,6 +370,7 @@ function ownCircle(open: boolean, names: string[]) {
     finished: (_: string, who: { accountId: string }[]) => void finished.push(who.map((p) => p.accountId)),
     removed: (id: string) => void removed.push(id),
     reported: () => undefined,
+    remind: () => undefined,
   }
   const circle = store.createCircle('evening', start, clock.now, { open, madeBy: 'Ana' })
   const room = new Room(circle, store, () => undefined, () => clock.now, null, people)

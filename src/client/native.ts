@@ -1,5 +1,8 @@
 // The Android app (mobile/) puts its plugins on `window.Capacitor`. Nothing here imports Capacitor,
 // so the web build stays as it is.
+import { REMINDERS } from '../shared/phase.ts'
+import { words } from './words.ts'
+
 interface Plugins {
   LocalNotifications?: {
     requestPermissions(): Promise<{ display: string }>
@@ -32,37 +35,44 @@ const plugins = () => (isApp() ? capacitor()?.Plugins : undefined)
 
 /** One reminder for each time: asking twice doesn't ring twice. */
 const reminderId = (at: number) => Math.floor(at / 60_000)
-const REMIND_MS = 15 * 60_000
 
 /** True inside the Android app. Everything below does nothing and answers false in a browser. */
 export function isApp(): boolean {
   return capacitor()?.isNativePlatform?.() === true
 }
 
-/** Plans a reminder 15 minutes before the circle. False if it was refused or it is too late. */
+/** Plans the reminders of a circle that are still ahead. False if they were refused. */
 export async function remindBefore(startsAt: number): Promise<boolean> {
   const notifications = plugins()?.LocalNotifications
-  const at = startsAt - REMIND_MS
-  if (!notifications || !(at > Date.now())) return false
+  if (!notifications) return false
   try {
     if ((await notifications.requestPermissions()).display !== 'granted') return false
     // Asking for an exact alarm without the right to one would throw the person into system settings.
     const exact = (await notifications.checkExactNotificationSetting()).exact_alarm === 'granted'
-    await notifications.cancel({ notifications: [{ id: reminderId(at) }] })
+    const ahead = REMINDERS.map((before) => ({ before, at: startsAt - before })).filter(({ at }) => at > Date.now())
+    await forgetReminders(startsAt)
+    if (ahead.length === 0) return true
     await notifications.schedule({
-      notifications: [
-        {
-          id: reminderId(at),
-          title: 'Evening Circle',
-          body: 'The circle starts in 15 minutes.',
-          schedule: { at: new Date(at), allowWhileIdle: true },
-          isExactNotification: exact,
-        },
-      ],
+      notifications: ahead.map(({ before, at }) => ({
+        id: reminderId(at),
+        title: 'Evening Circle',
+        body: words.booked.reminder(before / 60_000),
+        schedule: { at: new Date(at), allowWhileIdle: true },
+        isExactNotification: exact,
+      })),
     })
     return true
   } catch {
     return false
+  }
+}
+
+/** The place was given up, so nothing should ring. */
+export async function forgetReminders(startsAt: number): Promise<void> {
+  try {
+    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(startsAt - before) })) })
+  } catch {
+    // At worst it rings once.
   }
 }
 

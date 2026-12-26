@@ -88,6 +88,8 @@ export class Store {
     this.#addColumn('circles', 'open', 'INTEGER NOT NULL DEFAULT 1')
     this.#addColumn('circles', 'made', 'INTEGER NOT NULL DEFAULT 0')
     this.#addColumn('circles', 'made_by', 'TEXT')
+    // How many of the reminders have been sent.
+    this.#addColumn('circles', 'reminded', 'INTEGER NOT NULL DEFAULT 0')
     this.#addColumn('bookings', 'removed', 'INTEGER NOT NULL DEFAULT 0')
     this.#db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS one_place_each
@@ -213,6 +215,11 @@ export class Store {
       answered: Number(row.answered),
       calmer: Number(row.calmer),
     }
+  }
+
+  /** False when this reminder, or a later one, has been sent already. */
+  markReminded(id: string, count: number): boolean {
+    return this.#db.prepare('UPDATE circles SET reminded = ? WHERE id = ? AND reminded < ?').run(count, id, count).changes > 0
   }
 
   /** The official evening takes over an open circle already made for its time: it is held whoever cancels. */

@@ -31,4 +31,4 @@ With a cable: `adb install -r app-debug.apk`.
   app first. That signs you out and clears a diary kept without an account.
 - No background service: if you leave the app during a circle, Android may silence or close it.
 - While you hold the microphone the volume keys change the call volume.
-- The reminder is one notification, for the next circle only.
+- The app plans two notifications for each circle: an hour and five minutes before. They ring on the phone where the place was taken or opened.

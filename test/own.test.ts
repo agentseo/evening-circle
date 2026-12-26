@@ -5,7 +5,7 @@ import { createApp } from '../src/server/app.ts'
 import { Store } from '../src/server/store.ts'
 import { ACCOUNT_HEADER, type MeResponse } from '../src/shared/account.ts'
 import type { Listed } from '../src/shared/protocol.ts'
-import { post, signIn, testAccounts } from './sign-in.ts'
+import { letters, post, signIn, testAccounts } from './sign-in.ts'
 
 const MIN = 60_000
 const STEP = 5 * MIN
@@ -163,4 +163,62 @@ test('the official evening takes over an open circle made for its time, never a 
   room?.cancel(store.bookings(open.circleId)[0]!.personId)
   assert.equal(later.next()?.id, open.circleId)
   assert.ok(later.get(secret.circleId))
+})
+
+test('everyone with a place is reminded an hour and five minutes before, once each', async () => {
+  const clock = { now: Math.ceil(Date.now() / STEP) * STEP }
+  const start = clock.now + 120 * MIN
+  const store = new Store(':memory:')
+  const sent: { who: string[]; circleId: string; minutes: number }[] = []
+  const people = {
+    role: () => 'member' as const,
+    level: () => 0 as const,
+    isBlocked: () => false,
+    finished: () => undefined,
+    removed: () => undefined,
+    reported: () => undefined,
+    remind: (who: string[], about: { circleId: string; minutes: number }) => void sent.push({ who, ...about }),
+  }
+  const { Circles } = await import('../src/server/circles.ts')
+  const open = () => {
+    const circles = new Circles(store, start, () => clock.now, null, people)
+    cleanups.push(() => circles.dispose())
+    return circles
+  }
+  let circles = open()
+  const id = circles.next()?.id ?? ''
+  circles.get(id)?.book('Ana', 'ana')
+  const pass = (from: number, to: number) => {
+    for (let left = from; left >= to; left--) {
+      clock.now = start - left * MIN
+      circles.remind()
+    }
+  }
+  pass(120, 61)
+  assert.equal(sent.length, 0)
+  pass(60, 40)
+  circles = open()
+  circles.get(id)?.book('Niran', 'niran')
+  // Somebody makes a circle later than an hour before: "in an hour" is not said.
+  const late = circles.make('mika', 'Mika', start + 5 * MIN, false)
+  pass(39, -1)
+  const mine = sent.filter((s) => s.circleId === id)
+  assert.deepEqual(mine.map((s) => [s.who, s.minutes]), [[['ana'], 60], [['ana', 'niran'], 5]])
+  assert.ok('circleId' in late)
+  assert.deepEqual(sent.filter((s) => s.circleId === late.circleId).map((s) => s.minutes), [5])
+})
+
+test('a reminder is a letter with a link into the circle', async () => {
+  const accounts = await testAccounts({ publicUrl: 'https://circle.example' })
+  const app = await createApp({ store: new Store(':memory:'), eveningAt: null, accounts })
+  await app.listen({ host: '127.0.0.1', port: 0 })
+  cleanups.push(() => app.close())
+  const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
+  const cookie = await signIn(base, 'sun@example.org')
+  const { account } = (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as MeResponse
+  accounts.remind([account!.id, 'nobody'], { circleId: 'abc', minutes: 60 })
+  await new Promise((r) => setTimeout(r, 10))
+  const letter = letters.at(-1)
+  assert.deepEqual([letter?.to, letter?.subject], ['sun@example.org', 'Your circle starts in an hour'])
+  assert.match(letter?.text ?? '', /https:\/\/circle\.example\/#c=abc/)
 })
