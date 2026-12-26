@@ -1,6 +1,7 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
 import { type SignInError, goToGoogle, sendCode, signIn, useAccount } from './account.ts'
 import { isApp } from './native.ts'
+import { forgetCircle } from './nav.ts'
 import { Top } from './Screens.tsx'
 import { words } from './words.ts'
 
@@ -34,7 +35,11 @@ export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
 
   // Back from Google by the browser's own "back": the page is as it was left.
   useEffect(() => {
-    const shown = (event: PageTransitionEvent) => event.persisted && setBusy(false)
+    const shown = (event: PageTransitionEvent) => {
+      if (!event.persisted) return
+      setBusy(false)
+      forgetCircle()
+    }
     window.addEventListener('pageshow', shown)
     return () => window.removeEventListener('pageshow', shown)
   }, [])
