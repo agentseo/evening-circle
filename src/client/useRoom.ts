@@ -58,6 +58,7 @@ function reduce(model: Model, action: Action): Model {
     case 'heard':
       return { ...model, notice: { kind: 'heard', at: Date.now() } }
     case 'pong':
+    case 'reported':
       return model
   }
   const { room } = model
@@ -71,6 +72,8 @@ function reduce(model: Model, action: Action): Model {
       return { ...model, room: { ...room, me: action.me } }
     case 'mic':
       return { ...model, room: { ...room, mic: action.mic } }
+    case 'gone':
+      return { ...model, room: { ...room, moments: room.moments.filter((m) => m.personId !== action.personId) } }
     case 'moment':
       return { ...model, room: { ...room, moments: [...room.moments, action.moment] } }
   }

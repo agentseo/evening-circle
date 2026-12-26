@@ -1,3 +1,5 @@
+import type { Role } from './account.ts'
+import type { Level } from './growth.ts'
 import type { Timing } from './phase.ts'
 
 export const LIMITS = {
@@ -10,6 +12,8 @@ export const LIMITS = {
   /** One line for the diary, and the longer note next morning. They stay on the device. */
   taking: 200,
   note: 1_000,
+  /** What a report says happened. */
+  report: 280,
 } as const
 
 /** From tense to calm. */
@@ -21,6 +25,8 @@ export interface CircleInfo extends Timing {
   id: string
   /** How many people have booked a place. */
   booked: number
+  /** A practice for one, open without an account. */
+  solo: boolean
 }
 
 export interface Person {
@@ -32,6 +38,10 @@ export interface Person {
   /** The lamp was put out: this person has said good night. */
   out: boolean
   online: boolean
+  /** May turn off a microphone and remove people. The owner is a host too. False for those outside the circle. */
+  host: boolean
+  /** How their lamp has grown. Zero for those outside the circle. */
+  level: Level
 }
 
 export interface Moment {
@@ -52,6 +62,7 @@ export interface Me {
   /** Lit their lamp before the silence ended. Latecomers listen and write. */
   onTime: boolean
   momentsLeft: number
+  role: Role
 }
 
 export type ClientMessage =
@@ -69,6 +80,11 @@ export type ClientMessage =
   | { type: 'marks'; marks: SharedMarks }
   /** Repeats my last decision about the marks, in case the message about it was lost. */
   | { type: 'goodnight'; marks?: SharedMarks }
+  /** Hosts only: takes the microphone back, if this very person holds it. */
+  | { type: 'quiet'; personId: string }
+  /** Hosts only: this person can't come back tonight. */
+  | { type: 'remove'; personId: string }
+  | { type: 'report'; personId: string; note: string }
   | { type: 'ping'; t: number }
 
 export type RoomError = 'too-early' | 'too-many-moments' | 'no-links' | 'too-long' | 'not-now' | 'slow-down' | 'full'
@@ -81,11 +97,15 @@ export type ServerMessage =
   | { type: 'moment'; moment: Moment }
   | { type: 'heard' }
   | { type: 'mic'; mic: MicState }
+  /** Someone was removed. Whatever they wrote goes with them. */
+  | { type: 'gone'; personId: string }
+  /** Your report has been kept. */
+  | { type: 'reported' }
   | { type: 'pong'; t: number; now: number }
   | { type: 'error'; code: RoomError }
 
 /** WebSocket close codes the client acts on. Any other code means "reconnect". */
-export const CLOSE = { unknownKey: 4001, circleOver: 4002, replaced: 4003, joinTimeout: 4004 } as const
+export const CLOSE = { unknownKey: 4001, circleOver: 4002, replaced: 4003, joinTimeout: 4004, removed: 4005 } as const
 
 export function cleanName(raw: string): string {
   return raw.replace(/[\p{C}\s]+/gu, ' ').trim()

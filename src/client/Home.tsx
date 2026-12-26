@@ -10,7 +10,7 @@ import { words } from './words.ts'
 
 const NOBODY = new Set<string>()
 /** One lamp is always lit here: the light left on for whoever comes. */
-const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true }
+const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true, host: false, level: 0 } as const
 
 export function Home({ onBooked, onRead }: { onBooked: (session: Session) => void; onRead: () => void }) {
   const { entries } = useDiary()
@@ -74,6 +74,8 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
     lit: false,
     out: false,
     online: true,
+    host: false,
+    level: 0 as const,
   }))
 
   return (

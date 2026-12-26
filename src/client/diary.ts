@@ -1,23 +1,10 @@
 import { useSyncExternalStore } from 'react'
+import type { Entry } from '../shared/diary.ts'
 import type { CircleInfo, Mark, Moment } from '../shared/protocol.ts'
 import { slot } from './storage.ts'
 import { words } from './words.ts'
 
-/** One circle, in this person's own words. It never leaves this device by itself. */
-export interface Entry {
-  id: string
-  practice: boolean
-  startedAt: number
-  before: Mark | null
-  after: Mark | null
-  /** Agreed to add the two marks to the common count, or took it back. Null: never touched. */
-  counted: boolean | null
-  shared: { id: string; text: string }[]
-  taking: string
-  /** When they put out their lamp. The end of the day, not the beginning of sleep. */
-  endedAt: number | null
-  morning: string
-}
+export type { Entry }
 
 const HOUR = 60 * 60_000
 const saved = slot<Entry[]>('circle.diary')

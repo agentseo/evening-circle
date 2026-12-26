@@ -91,7 +91,7 @@ export class Room {
   }
 
   get info(): CircleInfo {
-    return { ...this.#circle, booked: this.#members.size }
+    return { ...this.#circle, booked: this.#members.size, solo: false }
   }
 
   book(name: string): string | null {
@@ -366,7 +366,7 @@ export class Room {
   }
 
   #me({ booking, momentsLeft }: Member): Me {
-    return { id: booking.personId, onTime: booking.onTime, momentsLeft }
+    return { id: booking.personId, onTime: booking.onTime, momentsLeft, role: 'member' }
   }
 
   /** Names are for those in the circle. Whoever is still at the door sees only the lamps. */
@@ -384,6 +384,8 @@ export class Room {
           lit: booking.lit,
           out: booking.out,
           online: connection !== null,
+          host: false,
+          level: 0,
         }
       })
   }

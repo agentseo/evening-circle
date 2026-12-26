@@ -5,6 +5,7 @@ import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
+import type { Accounts } from './accounts.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import type { Store } from './store.ts'
 import type { Voice } from './voice.ts'
@@ -20,6 +21,8 @@ export interface AppOptions {
   eveningAt: number | null
   /** Without it the circle runs on written moments alone. */
   voice?: Voice | null
+  /** Without it nobody can sign in, and only a practice for one is open. */
+  accounts?: Accounts | null
   now?: () => number
 }
 

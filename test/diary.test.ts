@@ -29,7 +29,7 @@ const circle = (id: string, at = startsAt): CircleInfo => ({
   kind: 'evening',
   startsAt: at,
   farewellAt: at + 17 * 60_000,
-  booked: 2,
+  booked: 2, solo: false,
 })
 const moment = (id: string, personId: string, text: string): Moment => ({ id, personId, text, at: startsAt })
 const onDisk = () => JSON.parse(disk.get('circle.diary') ?? '[]')
