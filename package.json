@@ -1,0 +1,37 @@
+{
+  "name": "evening-circle",
+  "version": "0.1.0",
+  "private": true,
+  "description": "End the day together: a short evening circle of silence and good moments.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "vite build",
+    "start": "node src/server/index.ts",
+    "dev": "vite build && node --watch-path=src/server --watch-path=src/shared src/server/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test 'test/*.test.ts'",
+    "test:e2e": "vite build && node test/e2e/circle.ts"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "@fontsource/alegreya-sans": "^6.0.0",
+    "fastify": "^5.12.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,177 @@
+import { existsSync } from 'node:fs'
+import type { IncomingMessage } from 'node:http'
+import { join } from 'node:path'
+import fastifyStatic from '@fastify/static'
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify'
+import { type WebSocket, WebSocketServer } from 'ws'
+import { CLOSE, type ClientMessage, LIMITS, type ServerMessage, cleanName, hasLink } from '../shared/protocol.ts'
+import { Circles, calendarEvent } from './circles.ts'
+import type { Store } from './store.ts'
+
+const DIST = join(import.meta.dirname, '../../dist')
+const JOIN_WITHIN_MS = 5_000
+const HEARTBEAT_MS = 15_000
+
+export interface AppOptions {
+  store: Store
+  eveningAt: number | null
+  now?: () => number
+}
+
+export async function createApp({ store, eveningAt, now = Date.now }: AppOptions): Promise<FastifyInstance> {
+  // Request logs would carry room ids and timing of real people, so only failures are reported.
+  const app = Fastify({ logger: { level: 'error' }, bodyLimit: 4096 })
+  const circles = new Circles(store, eveningAt, now)
+
+  app.get('/api/circles/next', async () => ({ now: now(), circle: circles.next()?.info ?? null }))
+
+  app.post<{ Params: { id: string } }>(
+    '/api/circles/:id/bookings',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['name', 'adult', 'agreed'],
+          properties: {
+            name: { type: 'string', maxLength: 200 },
+            adult: { const: true },
+            agreed: { const: true },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const room = circles.get(request.params.id)
+      if (!room || room.phase === 'closed' || room.phase === 'farewell') return reply.code(410).send({ error: 'over' })
+      const name = cleanName((request.body as { name: string }).name)
+      if (!name || name.length > LIMITS.name || hasLink(name)) return reply.code(400).send({ error: 'name' })
+      const key = room.book(name)
+      if (!key) return reply.code(409).send({ error: 'full' })
+      return reply.code(201).send({ key })
+    },
+  )
+
+  app.delete('/api/bookings', async (request, reply) => {
+    const booking = store.findBooking(bearer(request) ?? '')
+    if (!booking) return reply.code(404).send({ error: 'unknown' })
+    const room = circles.get(booking.circleId)
+    if (!room) return reply.code(410).send({ error: 'over' })
+    room.cancel(booking.personId)
+    return reply.code(204).send()
+  })
+
+  app.get<{ Params: { id: string } }>('/api/circles/:id/calendar.ics', async (request, reply) => {
+    const circle = store.circle(request.params.id)
+    const event = circle && calendarEvent(circle, `${request.protocol}://${request.host}/`, now())
+    if (!event) return reply.code(404).send({ error: 'unknown' })
+    return reply
+      .type('text/calendar; charset=utf-8')
+      .header('content-disposition', 'attachment; filename="evening-circle.ics"')
+      .send(event)
+  })
+
+  if (existsSync(DIST)) await app.register(fastifyStatic, { root: DIST })
+
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 4096 })
+  const alive = new WeakSet<WebSocket>()
+  const heartbeat = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (!alive.has(socket)) {
+        socket.terminate()
+        continue
+      }
+      alive.delete(socket)
+      socket.ping()
+    }
+  }, HEARTBEAT_MS)
+
+  app.server.on('upgrade', (request, socket, head) => {
+    const id = /^\/ws\/([\w-]+)$/.exec(request.url ?? '')?.[1]
+    if (!id || !sameOrigin(request)) {
+      socket.destroy()
+      return
+    }
+    sockets.handleUpgrade(request, socket, head, (ws) => {
+      alive.add(ws)
+      ws.on('pong', () => alive.add(ws))
+      ws.on('error', () => ws.terminate())
+      serve(ws, id)
+    })
+  })
+
+  function serve(ws: WebSocket, circleId: string): void {
+    const connection = {
+      send: (message: ServerMessage) => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message))
+      },
+      close: (code: number) => ws.close(code),
+    }
+    let personId: string | null = null
+    const deadline = setTimeout(() => ws.close(CLOSE.unknownKey), JOIN_WITHIN_MS)
+
+    ws.on('message', (data) => {
+      const message = parse(String(data))
+      if (!message) return
+      const room = circles.get(circleId)
+      if (!room) return ws.close(CLOSE.circleOver)
+      if (message.type !== 'join') {
+        if (personId) room.handle(personId, message)
+        return
+      }
+      if (personId) return
+      clearTimeout(deadline)
+      const booking = store.findBooking(message.key)
+      if (booking?.circleId !== circleId) return ws.close(CLOSE.unknownKey)
+      if (!room.join(booking.personId, connection)) return ws.close(CLOSE.circleOver)
+      personId = booking.personId
+    })
+    ws.on('close', () => {
+      clearTimeout(deadline)
+      if (personId) circles.get(circleId)?.leave(personId, connection)
+    })
+  }
+
+  app.addHook('preClose', async () => {
+    clearInterval(heartbeat)
+    for (const socket of sockets.clients) socket.terminate()
+    circles.dispose()
+  })
+
+  return app
+}
+
+function bearer(request: FastifyRequest): string | null {
+  return /^Bearer (.+)$/.exec(request.headers.authorization ?? '')?.[1] ?? null
+}
+
+function sameOrigin(request: IncomingMessage): boolean {
+  const { origin, host } = request.headers
+  if (!origin) return true // Not a browser, so there is no foreign page to protect against.
+  return URL.canParse(origin) && new URL(origin).host === host
+}
+
+function parse(raw: string): ClientMessage | null {
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  if (typeof value !== 'object' || value === null) return null
+  const m = value as Record<string, unknown>
+  switch (m.type) {
+    case 'join':
+      return typeof m.key === 'string' ? { type: 'join', key: m.key } : null
+    case 'moment':
+      return typeof m.text === 'string' ? { type: 'moment', text: m.text } : null
+    case 'heard':
+      return typeof m.momentId === 'string' ? { type: 'heard', momentId: m.momentId } : null
+    case 'ping':
+      return typeof m.t === 'number' ? { type: 'ping', t: m.t } : null
+    case 'light':
+    case 'goodnight':
+      return { type: m.type }
+    default:
+      return null
+  }
+}

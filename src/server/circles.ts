@@ -1,0 +1,90 @@
+import { DURATIONS, boundaries } from '../shared/phase.ts'
+import { Room } from './room.ts'
+import type { CircleRow, Store } from './store.ts'
+
+const KEEP_NAMES_MS = 60 * 60 * 1000
+
+/** Keeps the rooms: the planned evening circle, and a practice one when nothing is planned. */
+export class Circles {
+  #store: Store
+  #eveningAt: number | null
+  #now: () => number
+  #rooms = new Map<string, Room>()
+  #sweeper: NodeJS.Timeout
+
+  constructor(store: Store, eveningAt: number | null, now: () => number = Date.now) {
+    this.#store = store
+    this.#eveningAt = eveningAt
+    this.#now = now
+    for (const circle of store.openCircles()) this.#open(circle)
+    if (eveningAt !== null && !store.eveningAt(eveningAt)) this.#open(store.createCircle('evening', eveningAt, now()))
+    this.sweep()
+    this.#sweeper = setInterval(() => this.sweep(), 60_000)
+    this.#sweeper.unref()
+  }
+
+  get(id: string): Room | null {
+    return this.#rooms.get(id) ?? null
+  }
+
+  /** The circle a new visitor is invited to. */
+  next(): Room | null {
+    const open = [...this.#rooms.values()].filter((room) => room.phase !== 'closed' && room.phase !== 'farewell')
+    const evening = open
+      .filter((room) => room.info.kind === 'evening')
+      .sort((a, b) => (a.info.startsAt ?? 0) - (b.info.startsAt ?? 0))[0]
+    if (evening) return evening
+    if (this.#eveningAt !== null) return null
+    return (
+      open.find((room) => room.phase === 'gather') ??
+      this.#open(this.#store.createCircle('practice', null, this.#now()))
+    )
+  }
+
+  /** Names and keys are deleted an hour after the circle closes, or if a practice circle never began. */
+  sweep(): void {
+    for (const circle of this.#store.neverStarted(this.#now() - KEEP_NAMES_MS)) this.#rooms.get(circle.id)?.end()
+    for (const circle of this.#store.closedWithNames()) {
+      const closedAt = boundaries(circle)?.closedAt ?? 0
+      if (this.#now() - closedAt >= KEEP_NAMES_MS) this.#store.forget(circle.id)
+    }
+  }
+
+  dispose(): void {
+    clearInterval(this.#sweeper)
+    for (const room of this.#rooms.values()) room.dispose()
+  }
+
+  #open(circle: CircleRow): Room {
+    const room = new Room(circle, this.#store, () => this.#rooms.delete(circle.id), this.#now)
+    this.#rooms.set(circle.id, room)
+    return room
+  }
+}
+
+export function calendarEvent(circle: CircleRow, url: string, now: number): string | null {
+  if (circle.startsAt === null) return null
+  const d = DURATIONS[circle.kind]
+  const stamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '')
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Evening Circle//EN',
+    'BEGIN:VEVENT',
+    `UID:${circle.id}@evening-circle`,
+    `DTSTAMP:${stamp(now)}`,
+    `DTSTART:${stamp(circle.startsAt)}`,
+    `DTEND:${stamp(circle.startsAt + d.silence + d.circle + d.farewell)}`,
+    'SUMMARY:Evening Circle',
+    `DESCRIPTION:Finish up and come as you are. ${url}`,
+    `URL:${url}`,
+    'BEGIN:VALARM',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:The circle starts in 15 minutes. Time to wrap up.',
+    'TRIGGER:-PT15M',
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+    '',
+  ].join('\r\n')
+}
