@@ -18,6 +18,7 @@ import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
 import { forgetAllReminders, forgetReminders } from './native.ts'
 import { forgetCircle, rememberCircle, useNav } from './nav.ts'
+import { setPhoneReminders, usePlannedReminders } from './reminders.ts'
 import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
 import { words } from './words.ts'
@@ -109,6 +110,7 @@ export function App() {
     async (force: boolean) => {
       const result = await leaveDiary(signOut, force)
       if (result !== 'done') return result
+      setPhoneReminders(false)
       void forgetAllReminders()
       enter(null)
       home()
@@ -120,6 +122,7 @@ export function App() {
     () =>
       deleteAccount(() => {
         dropDiary()
+        setPhoneReminders(false)
         void forgetAllReminders()
         enter(null)
         home()
@@ -131,6 +134,7 @@ export function App() {
   useEffect(() => hold(inside), [hold, inside])
   const seen = useCircles(account === undefined ? undefined : (account?.id ?? null), inside)
   const { circles, reload } = seen
+  usePlannedReminders(circles, account?.reminders)
   // A place taken or given up changes the list at once.
   useEffect(() => void reload(), [session, reload])
 

@@ -5,7 +5,7 @@ import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
-import { ACCOUNT_HEADER, type ApiError, type MeResponse } from '../shared/account.ts'
+import { ACCOUNT_HEADER, type ApiError, type MeResponse, type ReminderChoice } from '../shared/account.ts'
 import { type Account, type Accounts, cleanEmail } from './accounts.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import { Diaries, diaryRoutes } from './diaries.ts'
@@ -86,6 +86,24 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   if (accounts) {
     const diaries = new Diaries(accounts.db, now)
     diaryRoutes(app, diaries, who)
+
+    app.post<{ Body: Partial<ReminderChoice> }>(
+      '/api/me/reminders',
+      {
+        schema: {
+          body: {
+            type: 'object',
+            additionalProperties: false,
+            minProperties: 1,
+            properties: { email: { type: 'boolean' }, hour: { type: 'boolean' }, soon: { type: 'boolean' } },
+          },
+        },
+      },
+      async (request, reply) => {
+        const account = await who(request)
+        return account ? accounts.chooseReminders(account.id, request.body) : refuse(reply, 401, 'sign-in')
+      },
+    )
 
     app.delete('/api/me', async (request, reply) => {
       const account = await who(request)

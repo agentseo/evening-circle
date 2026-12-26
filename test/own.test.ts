@@ -208,7 +208,7 @@ test('everyone with a place is reminded an hour and five minutes before, once ea
   assert.deepEqual(sent.filter((s) => s.circleId === late.circleId).map((s) => s.minutes), [5])
 })
 
-test('a reminder is a letter with a link into the circle', async () => {
+test('a reminder is a letter with a link into the circle, only for those who asked for it', async () => {
   const accounts = await testAccounts({ publicUrl: 'https://circle.example' })
   const app = await createApp({ store: new Store(':memory:'), eveningAt: null, accounts })
   await app.listen({ host: '127.0.0.1', port: 0 })
@@ -216,9 +216,27 @@ test('a reminder is a letter with a link into the circle', async () => {
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   const cookie = await signIn(base, 'sun@example.org')
   const { account } = (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as MeResponse
-  accounts.remind([account!.id, 'nobody'], { circleId: 'abc', minutes: 60, others: 2 })
-  await new Promise((r) => setTimeout(r, 10))
+  const before = letters.length
+  const remind = async (minutes: number) => {
+    accounts.remind([account!.id, 'nobody'], { circleId: 'abc', minutes, others: 2 })
+    await new Promise((r) => setTimeout(r, 10))
+    return letters.length - before
+  }
+  const choose = (body: object, headers: Record<string, string> = { cookie }) =>
+    fetch(`${base}/api/me/reminders`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  assert.deepEqual(account!.reminders, { email: false, hour: true, soon: true })
+  assert.equal(await remind(60), 0, 'nobody is written to unasked')
+
+  assert.equal((await choose({ email: true }, {})).status, 401)
+  assert.equal((await choose({ email: 'yes please' })).status, 400)
+  assert.deepEqual(await (await choose({ email: true })).json(), { email: true, hour: true, soon: true })
+  assert.equal(await remind(60), 1)
   const letter = letters.at(-1)
+  await choose({ soon: false })
+  assert.equal(await remind(5), 1, 'five minutes before was turned off')
+  await choose({ email: false, soon: true })
+  assert.equal(await remind(5), 1, 'letters were turned off')
+  assert.match(letter?.text ?? '', /To turn it off, open “You”/)
   assert.deepEqual([letter?.to, letter?.subject], ['sun@example.org', 'Your circle starts in an hour'])
   assert.match(letter?.text ?? '', /https:\/\/circle\.example\/#c=abc/)
   assert.match(letter?.text ?? '', /2 more people have a place beside you\./)

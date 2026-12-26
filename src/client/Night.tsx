@@ -3,7 +3,6 @@ import type { Listed } from '../shared/protocol.ts'
 import { loadAccount } from './account.ts'
 import { type BookingError, book } from './api.ts'
 import type { Entry } from './diary.ts'
-import { remindBefore } from './native.ts'
 import { dayOf, timeOf } from './time.ts'
 import { words } from './words.ts'
 
@@ -62,19 +61,18 @@ export function NextEvening({ circles, after, now, name, reload }: NextProps) {
   const next = circles?.find((c) => c.open && c.kind === 'evening' && c.id !== after.circleId && c.mine !== 'left' && (c.startsAt ?? 0) > from)
   if (!next || next.startsAt === null) return null
   const { id, startsAt, mine } = next
-  return <Keep key={id} id={id} startsAt={startsAt} mine={mine === 'going'} when={words.time.at(dayOf(startsAt, now), timeOf(startsAt))} name={name} reload={reload} />
+  return <Keep key={id} id={id} mine={mine === 'going'} when={words.time.at(dayOf(startsAt, now), timeOf(startsAt))} name={name} reload={reload} />
 }
 
 interface KeepProps {
   id: string
-  startsAt: number
   mine: boolean
   when: string
   name: string
   reload: () => Promise<void>
 }
 
-function Keep({ id, startsAt, mine, when, name, reload }: KeepProps) {
+function Keep({ id, mine, when, name, reload }: KeepProps) {
   const [busy, setBusy] = useState(false)
   const [kept, setKept] = useState(false)
   const [error, setError] = useState<BookingError | null>(null)
@@ -86,10 +84,7 @@ function Keep({ id, startsAt, mine, when, name, reload }: KeepProps) {
     if ('error' in result) {
       setError(result.error)
       if (result.error === 'sign-in' || result.error === 'blocked') return void loadAccount()
-    } else {
-      setKept(true)
-      void remindBefore(id, startsAt)
-    }
+    } else setKept(true)
     void reload()
   }
   return (

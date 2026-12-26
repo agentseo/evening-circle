@@ -10,7 +10,7 @@ import { join as pathTo } from 'node:path'
 import { type BrowserContextOptions, chromium, devices } from 'playwright'
 import { createApp } from '../../src/server/app.ts'
 import { Store } from '../../src/server/store.ts'
-import { addressOf, join, openAccounts } from './people.ts'
+import { addressOf, agreeAs, join, openAccounts } from './people.ts'
 
 const SHOTS = 'test-artifacts'
 const GET = 'Get the Android app'
@@ -19,7 +19,7 @@ const mediaDir = mkdtempSync(pathTo(tmpdir(), 'circle-media-'))
 const film = pathTo(mediaDir, 'about.mp4')
 if (process.env.FILM) copyFileSync(process.env.FILM, film)
 else writeFileSync(film, 'not a real film')
-const app = await createApp({ store: new Store(':memory:'), accounts: await openAccounts(), eveningAt: Date.now() + 3_600_000, daily: true, mediaDir })
+const app = await createApp({ store: new Store(':memory:'), accounts: await openAccounts(), eveningAt: Date.now() + 2 * 3_600_000, daily: true, mediaDir })
 await app.listen({ host: '127.0.0.1', port: 0 })
 const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/`
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM })
@@ -80,6 +80,64 @@ try {
     assert.equal(await android.getByRole('button', { name }).count(), 0, `“${name}” is for guests`)
   }
   await android.screenshot({ path: `${SHOTS}/app-7-member.png` })
+
+  // Nobody is reminded unasked. The choice is the same in the circle and on one's own page.
+  await android.getByRole('button', { name: 'Join the circle' }).click()
+  await agreeAs(android, 'Ana')
+  await android.getByText('Shall we remind you?').waitFor()
+  const letters = android.getByLabel(/^By email to/)
+  assert.equal(await letters.isChecked(), false)
+  await letters.click()
+  await android.waitForFunction(() => document.querySelector<HTMLInputElement>('.reminders input')?.checked)
+  await android.screenshot({ path: `${SHOTS}/app-8-place.png` })
+  await android.getByRole('navigation').getByRole('button', { name: 'You' }).click()
+  await android.getByText('Reminders', { exact: true }).waitFor()
+  assert.equal(await letters.isChecked(), true)
+  await android.getByLabel('Five minutes before').click()
+  await android.getByLabel('Five minutes before').scrollIntoViewIfNeeded()
+  await android.screenshot({ path: `${SHOTS}/app-9-you.png` })
+
+  // In the app the phone rings only for what was chosen.
+  type Notice = { id: number; body: string }
+  const phone = await visit({ ...devices['Pixel 7'], viewport: { width: 360, height: 640 } }, () => {
+    const state = { planned: [] as { id: number; body: string }[] }
+    Object.assign(globalThis, {
+      state,
+      Capacitor: {
+        isNativePlatform: () => true,
+        Plugins: {
+          LocalNotifications: {
+            requestPermissions: async () => ({ display: 'granted' }),
+            checkExactNotificationSetting: async () => ({ exact_alarm: 'granted' }),
+            getPending: async () => ({ notifications: [...state.planned] }),
+            cancel: async ({ notifications }: { notifications: Notice[] }) => {
+              state.planned = state.planned.filter((p) => !notifications.some((n) => n.id === p.id))
+            },
+            schedule: async ({ notifications }: { notifications: Notice[] }) => void state.planned.push(...notifications),
+          },
+        },
+      },
+    })
+  })
+  const planned = () => phone.evaluate(() => (globalThis as unknown as { state: { planned: Notice[] } }).state.planned.map((n) => n.body))
+  const plannedAre = async (count: number) => {
+    for (let i = 0; i < 50 && (await planned()).length !== count; i++) await phone.waitForTimeout(100)
+    assert.equal((await planned()).length, count, `${count} planned`)
+  }
+  await join(phone, addressOf('Niran'))
+  await agreeAs(phone, 'Niran')
+  await phone.getByText('Shall we remind you?').waitFor()
+  await phone.waitForTimeout(500)
+  await plannedAre(0)
+  await phone.getByLabel('On this phone').click()
+  await plannedAre(2)
+  await phone.screenshot({ path: `${SHOTS}/app-10-phone.png` })
+  await phone.getByRole('navigation').getByRole('button', { name: 'You' }).click()
+  await phone.getByLabel('An hour before').click()
+  await plannedAre(1)
+  assert.deepEqual(await planned(), ['Your circle starts in 5 minutes. Come in.'])
+  await phone.getByLabel('On this phone').click()
+  await plannedAre(0)
 
   // Without a film there is nothing to watch.
   rmSync(film)

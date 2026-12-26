@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useAccount } from './account.ts'
 import { breathAt } from '../shared/breath.ts'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { type ClientMessage, LIMITS, type Moment, type Person, type SharedMarks } from '../shared/protocol.ts'
@@ -9,7 +10,8 @@ import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
 import { Night } from './Night.tsx'
-import { isApp, keepAwake, remindBefore } from './native.ts'
+import { Reminders } from './Reminders.tsx'
+import { isApp, keepAwake } from './native.ts'
 import { dayOf } from './time.ts'
 import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
@@ -39,6 +41,7 @@ type Props = ReturnType<typeof useRoom> & {
 
 export function RoomView({ room, online, notice, send, now, session, onCancel, onAll, onDiary, onDone, next, tabs, onOwner }: Props) {
   const time = useClock(now)
+  const { account } = useAccount()
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
   const lit = me?.lit ?? false
@@ -184,15 +187,11 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 ? words.booked.wrapUp(duration(untilStart))
                 : words.booked.startsIn(duration(untilStart))}
             </p>
-            {isApp() && startsAt !== null ? (
-              <Reminder circleId={room.circle.id} startsAt={startsAt} />
-            ) : (
-              <>
-                <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
-                  {words.booked.calendar}
-                </a>
-                <p className="aside">{words.booked.calendarHint}</p>
-              </>
+            {account && <Reminders account={account} />}
+            {!isApp() && (
+              <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
+                {words.booked.calendar}
+              </a>
             )}
             <Invite circleId={room.circle.id} />
             <div className="two">
@@ -537,27 +536,6 @@ function PersonSheet(props: SheetProps) {
         </>
       )}
     </div>
-  )
-}
-
-/** In the app the phone itself reminds, without being asked to. */
-function Reminder({ circleId, startsAt }: { circleId: string; startsAt: number }) {
-  const [set, setSet] = useState<boolean | null>(null)
-  const ask = useCallback(() => void remindBefore(circleId, startsAt).then(setSet), [circleId, startsAt])
-  useEffect(ask, [ask])
-  return (
-    <>
-      {set === false && (
-        <button type="button" className="button" onClick={ask}>
-          {words.booked.remind}
-        </button>
-      )}
-      {set !== null && (
-        <p className="aside" role="status">
-          {set ? words.booked.reminderSet : words.booked.reminderRefused}
-        </p>
-      )}
-    </>
   )
 }
 

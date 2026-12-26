@@ -22,6 +22,15 @@ export interface Tally {
   heard: number
 }
 
+/** Letters come only to those who asked for them. The times are for letters and for the phone alike. */
+export interface ReminderChoice {
+  email: boolean
+  /** An hour before. */
+  hour: boolean
+  /** Five minutes before. */
+  soon: boolean
+}
+
 /** What people see about themselves. Nobody is told that they were reported. */
 export interface MyAccount {
   id: string
@@ -33,6 +42,7 @@ export interface MyAccount {
   role: Role
   blocked: boolean
   tally: Tally
+  reminders: ReminderChoice
   history: { kind: 'removed' | 'blocked' | 'unblocked'; at: number }[]
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { ACCOUNT_HEADER, type MeResponse, type MyAccount, type OwnerView } from '../shared/account.ts'
+import { ACCOUNT_HEADER, type MeResponse, type MyAccount, type OwnerView, type ReminderChoice } from '../shared/account.ts'
 
 interface State {
   /** Undefined: not known yet, which is not the same as a guest (null). */
@@ -95,6 +95,18 @@ export async function goToGoogle(onLeave?: () => void): Promise<SignInError | nu
   onLeave?.()
   location.assign(url)
   return null
+}
+
+export async function setReminders(change: Partial<ReminderChoice>): Promise<boolean> {
+  const id = state.account?.id
+  const response = await call('/api/me/reminders', 'POST', change)
+  if (response?.status === 401) void loadAccount()
+  const reminders = response?.ok ? ((await response.json().catch(() => null)) as ReminderChoice | null) : null
+  if (!reminders) return false
+  // What was asked before this change would bring the old choice back.
+  asked += 1
+  if (state.account && state.account.id === id) publish({ account: { ...state.account, reminders } })
+  return true
 }
 
 function leftBehind(): void {

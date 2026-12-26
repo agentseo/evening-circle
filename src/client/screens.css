@@ -47,6 +47,9 @@
 .hints .quiet { padding: 0 .6rem; }
 .corner { position: absolute; z-index: 1; top: calc(env(safe-area-inset-top) + .8rem); right: calc(env(safe-area-inset-right) + 1rem); padding: 0 1.2rem; }
 .film { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; background: #000; }
+.reminders { display: grid; gap: .2rem; width: 100%; margin: 0; padding: .7rem 1rem; border: 1px solid var(--line); border-radius: 16px; text-align: left; }
+.reminders legend { padding: 0 .4rem; }
+.reminders label { min-width: 0; cursor: pointer; }
 .link { user-select: all; color: var(--text); }
 
 /* Making a circle. */

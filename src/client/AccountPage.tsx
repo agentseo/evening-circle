@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import type { MyAccount } from '../shared/account.ts'
 import { loadAccount } from './account.ts'
 import { Growth } from './Growth.tsx'
+import { Reminders } from './Reminders.tsx'
 import { words } from './words.ts'
 
 interface Props {
@@ -47,6 +48,7 @@ export function AccountPage({ account, onOwner, onSignOut, onDelete, tabs }: Pro
         </ul>
       )}
       <Growth tally={account.tally} />
+      <Reminders account={account} settings />
 
       {account.history.length > 0 && (
         <section>

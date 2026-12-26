@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { betterAuth } from 'better-auth'
 import { getMigrations } from 'better-auth/db/migration'
 import { emailOTP } from 'better-auth/plugins'
-import type { AccountEvent, MyAccount, OwnerAccount, OwnerView, Role, Tally } from '../shared/account.ts'
+import type { AccountEvent, MyAccount, OwnerAccount, OwnerView, ReminderChoice, Role, Tally } from '../shared/account.ts'
 import { type Level, levelOf } from '../shared/growth.ts'
 import { type Mail, reasonOf } from './mail.ts'
 import type { People } from './room.ts'
@@ -93,8 +93,16 @@ export class Accounts implements People {
       CREATE INDEX IF NOT EXISTS events_of ON events (account_id, at);
       CREATE UNIQUE INDEX IF NOT EXISTS each_circle_once ON events (account_id, circle_id) WHERE kind = 'circle';
     `)
-    if (!this.#db.prepare('PRAGMA table_info(people)').all().some((c) => c.name === 'name')) {
-      this.#db.exec('ALTER TABLE people ADD COLUMN name TEXT')
+    const columns = this.#db.prepare('PRAGMA table_info(people)').all().map((c) => c.name)
+    const added = {
+      name: 'TEXT',
+      // Nobody is written to before they ask for it.
+      remind_email: 'INTEGER NOT NULL DEFAULT 0',
+      remind_hour: 'INTEGER NOT NULL DEFAULT 1',
+      remind_soon: 'INTEGER NOT NULL DEFAULT 1',
+    }
+    for (const [name, type] of Object.entries(added)) {
+      if (!columns.includes(name)) this.#db.exec(`ALTER TABLE people ADD COLUMN ${name} ${type}`)
     }
     this.#auth = createAuth(this.#db, options)
   }
@@ -163,6 +171,19 @@ export class Accounts implements People {
     this.#db.prepare('UPDATE people SET name = ? WHERE id = ?').run(name, id)
   }
 
+  reminders(id: string): ReminderChoice {
+    const row = this.#db.prepare('SELECT remind_email, remind_hour, remind_soon FROM people WHERE id = ?').get(id)
+    return { email: row?.remind_email === 1, hour: row?.remind_hour === 1, soon: row?.remind_soon === 1 }
+  }
+
+  chooseReminders(id: string, change: Partial<ReminderChoice>): ReminderChoice {
+    const { email, hour, soon } = { ...this.reminders(id), ...change }
+    this.#db
+      .prepare('UPDATE people SET remind_email = ?, remind_hour = ?, remind_soon = ? WHERE id = ?')
+      .run(Number(email), Number(hour), Number(soon), id)
+    return this.reminders(id)
+  }
+
   role(id: string): Role {
     return this.#account(id).role
   }
@@ -226,8 +247,11 @@ export class Accounts implements People {
       others > 0 && (others === 1 ? 'One more person has a place beside you.' : `${others} more people have a place beside you.`),
       publicUrl && `Come in: ${new URL(publicUrl).origin}/#c=${circleId}`,
       minutes > 15 ? 'If you can’t come, open the circle and press “I can’t come”.' : 'Write down where you stopped, and come as you are.',
+      'You asked for this reminder. To turn it off, open “You” in the app.',
     ]
     const letters = accountIds.flatMap((id) => {
+      const wants = this.reminders(id)
+      if (!wants.email || !(minutes === 60 ? wants.hour : wants.soon)) return []
       const to = this.#account(id).email
       return to ? [{ to, subject: `Your circle starts ${soon}`, text: text.filter(Boolean).join('\n\n') }] : []
     })
@@ -273,7 +297,7 @@ export class Accounts implements People {
       .filter((e) => e.verdict !== 'dismissed')
       .flatMap(({ kind, at }) => (kind === 'reported' || kind === 'circle' ? [] : [{ kind, at }]))
     const name = this.#db.prepare('SELECT name FROM people WHERE id = ?').get(id)?.name
-    return { id, diary, email, name: name ? String(name) : null, role, blocked, tally: this.#tally(id), history }
+    return { id, diary, email, name: name ? String(name) : null, role, blocked, tally: this.#tally(id), reminders: this.reminders(id), history }
   }
 
   overview(): OwnerView {

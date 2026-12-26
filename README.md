@@ -12,8 +12,8 @@ Built for the ETHChiangmai & Longevity Hackathon 2026, Longevity track.
 ## An evening
 
 1. **Join.** Pick a name and agree to the rules: speak about yourself, don't interrupt, don't advise.
-   Sign in with a six-digit code sent by email, or with Google in a browser. We remind you an hour and
-   five minutes before: by email, and in the Android app by a notification. A short practice on your own needs no account.
+   Sign in with a six-digit code sent by email, or with Google in a browser. Reminders, an hour
+   and five minutes before, come only if you turn them on: by email, and in the Android app by a notification. A short practice on your own needs no account.
    You can also make a circle yourself: a private one, which only people with your link can find, or
    one open to everyone. Open circles start at least half an hour apart, so people meet instead of scattering.
 2. **Light your lamp.** Hold it for two seconds: "Your day is done."

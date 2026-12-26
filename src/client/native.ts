@@ -55,36 +55,51 @@ export function appOffer(): 'phone' | 'computer' | null {
   return apple ? null : 'computer'
 }
 
-/** Plans the reminders of a circle that are still ahead. False if they were refused. */
-export async function remindBefore(circleId: string, startsAt: number): Promise<boolean> {
-  const notifications = plugins()?.LocalNotifications
-  if (!notifications) return false
+/** Asks the phone for the right to ring. False if it was refused. */
+export async function allowReminders(): Promise<boolean> {
   try {
-    if ((await notifications.requestPermissions()).display !== 'granted') return false
-    // Asking for an exact alarm without the right to one would throw the person into system settings.
-    const exact = (await notifications.checkExactNotificationSetting()).exact_alarm === 'granted'
-    const ahead = REMINDERS.map((before) => ({ before, at: startsAt - before })).filter(({ at }) => at > Date.now())
-    await forgetReminders(circleId)
-    if (ahead.length === 0) return true
-    await notifications.schedule({
-      notifications: ahead.map(({ before, at }) => ({
-        id: reminderId(circleId, before),
-        title: 'Evening Circle',
-        body: words.booked.reminder(before / 60_000),
-        schedule: { at: new Date(at), allowWhileIdle: true },
-        isExactNotification: exact,
-      })),
-    })
-    return true
+    return (await plugins()?.LocalNotifications?.requestPermissions())?.display === 'granted'
   } catch {
     return false
   }
 }
 
+/** One plan at a time: two at once would undo each other. */
+let planning: Promise<void> = Promise.resolve()
+
+/** Exactly these circles will ring, this many minutes before. Whatever was planned earlier is dropped. */
+export function planReminders(circles: { id: string; startsAt: number }[], minutes: number[]): Promise<void> {
+  planning = planning.then(async () => {
+    const reminders = plugins()?.LocalNotifications
+    if (!reminders) return
+    try {
+      await forgetAllReminders()
+      const ahead = circles
+        .flatMap(({ id, startsAt }) => minutes.map((before) => ({ id, before, at: startsAt - before * 60_000 })))
+        .filter(({ at }) => at > Date.now())
+      if (ahead.length === 0) return
+      // Asking for an exact alarm without the right to one would throw the person into system settings.
+      const exact = (await reminders.checkExactNotificationSetting()).exact_alarm === 'granted'
+      await reminders.schedule({
+        notifications: ahead.map(({ id, before, at }) => ({
+          id: reminderId(id, before),
+          title: 'Evening Circle',
+          body: words.booked.reminder(before),
+          schedule: { at: new Date(at), allowWhileIdle: true },
+          isExactNotification: exact,
+        })),
+      })
+    } catch {
+      // At worst it doesn't ring.
+    }
+  })
+  return planning
+}
+
 /** The place was given up, so nothing should ring. */
 export async function forgetReminders(circleId: string): Promise<void> {
   try {
-    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(circleId, before) })) })
+    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(circleId, before / 60_000) })) })
   } catch {
     // At worst it rings once.
   }
