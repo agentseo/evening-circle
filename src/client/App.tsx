@@ -1,24 +1,48 @@
 import { useCallback, useEffect, useState } from 'react'
+import { deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
+import { AccountPage } from './AccountPage.tsx'
 import { cancelBooking } from './api.ts'
 import { boundaries } from '../shared/phase.ts'
 import { morningAfter, nightOf } from './diary.ts'
+import { dropDiary, leaveDiary, useDiaryAccount } from './diary-sync.ts'
 import { DiaryPage } from './DiaryPage.tsx'
 import { Home } from './Home.tsx'
-import { Night, Replaced, RoomView } from './RoomView.tsx'
+import { OwnerPage } from './OwnerPage.tsx'
+import { Night, Removed, Replaced, RoomView } from './RoomView.tsx'
 import { type Session, sessionSlot } from './storage.ts'
 import { useRoom } from './useRoom.ts'
+import { words } from './words.ts'
 
 export function App() {
-  const [session, setSession] = useState<Session | null>(() => sessionSlot.read())
+  const { account, failed } = useAccount()
+  useDiaryAccount(account === undefined ? undefined : (account?.id ?? null))
+  const [saved, setSaved] = useState<Session | null>(() => sessionSlot.read())
+  // Somebody else's place is never used, not even before it is thrown away.
+  // A guest keeps only a practice for one. A session saved before there were accounts is dropped too.
+  const theirs = saved !== null && saved.accountId !== null && !(account && saved.accountId === account.id)
+  const session = account === undefined || theirs ? null : saved
   /** When the morning comes, or null while it isn't night. */
   const [morningAt, setMorningAt] = useState<number | null>(null)
-  const [reading, setReading] = useState(false)
+  const [page, setPage] = useState<'diary' | 'you' | 'owner' | null>(null)
+  /** Where "Back" from the diary leads. */
+  const [under, setUnder] = useState<'you' | null>(null)
+  const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
 
   const enter = useCallback((next: Session | null) => {
     sessionSlot.write(next)
-    setSession(next)
+    setSaved(next)
   }, [])
+  useEffect(() => {
+    if (account !== undefined && theirs) enter(null)
+  }, [account, theirs, enter])
+
+  useEffect(() => {
+    if (room.end !== 'removed') return
+    setRemoved(true)
+    setPage(null)
+    enter(null)
+  }, [room.end, enter])
 
   const circle = room.room?.circle
   const wasThere = room.room?.people.find((p) => p.id === room.room?.me.id)?.lit ?? false
@@ -31,6 +55,8 @@ export function App() {
     const morning = wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
     if (morning && Date.now() < morning) setMorningAt(morning)
     enter(null)
+    // The circle may have been counted.
+    void loadAccount()
   }, [room.end, wasThere, circle, session, enter])
 
   useEffect(() => {
@@ -45,18 +71,75 @@ export function App() {
     }
   }, [morningAt])
 
+  const leave = useCallback(
+    async (force: boolean) => {
+      // Unsent entries are erased only when the server can also end the session.
+      if (force && !(await loadAccount())) return 'failed'
+      if ((await leaveDiary(force)) === 'unsent') return 'unsent'
+      if (!(await signOut())) return 'failed'
+      enter(null)
+      setPage(null)
+      return 'done'
+    },
+    [enter],
+  )
+  const forget = useCallback(
+    () =>
+      deleteAccount(() => {
+        dropDiary()
+        enter(null)
+        setPage(null)
+      }),
+    [enter],
+  )
+  const read = (from: 'you' | null) => {
+    setUnder(from)
+    setPage('diary')
+  }
+
+  if (removed || room.end === 'removed') return <Removed />
   if (morningAt !== null) return <Night />
-  if (reading) return <DiaryPage onBack={() => setReading(false)} />
-  if (!session) return <Home onBooked={enter} onRead={() => setReading(true)} />
+  if (account === undefined) return failed ? <Unreachable /> : <main className="screen" />
+  if (page === 'diary') return <DiaryPage onBack={() => setPage(under)} />
+  if (page === 'you' && account) {
+    return (
+      <AccountPage
+        account={account}
+        onRead={() => read('you')}
+        onBack={() => setPage(null)}
+        onSignOut={leave}
+        onDelete={forget}
+      />
+    )
+  }
+  if (page === 'owner' && account?.role === 'owner') return <OwnerPage onBack={() => setPage(null)} />
+  const onYou = () => setPage('you')
+  const onOwner = () => setPage('owner')
+  if (!session) return <Home onBooked={enter} onRead={() => read(null)} onYou={onYou} onOwner={onOwner} />
   if (room.end === 'replaced') return <Replaced onContinue={room.reconnect} />
   return (
     <RoomView
       {...room}
       session={session}
-      onRead={() => setReading(true)}
+      onRead={() => read(null)}
+      onYou={account ? onYou : undefined}
+      onOwner={account?.role === 'owner' ? onOwner : undefined}
       onCancel={async () => {
         if (await cancelBooking(session.key)) enter(null)
       }}
     />
+  )
+}
+
+function Unreachable() {
+  return (
+    <main className="screen">
+      <section className="panel">
+        <h1>{words.home.offline}</h1>
+        <button type="button" className="primary" onClick={() => void loadAccount()}>
+          {words.home.retry}
+        </button>
+      </section>
+    </main>
   )
 }
