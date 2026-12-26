@@ -7,7 +7,7 @@ import { words } from './words.ts'
 
 /** Nobody is written to, and nothing rings, until it is turned on here. */
 export function Reminders({ account, settings = false }: { account: MyAccount; settings?: boolean }) {
-  const phone = usePhoneReminders()
+  const phone = usePhoneReminders(account.id)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const { email, hour, soon } = account.reminders
@@ -22,7 +22,7 @@ export function Reminders({ account, settings = false }: { account: MyAccount; s
   const ring = (on: boolean) =>
     act(async () => {
       if (on && !(await allowReminders())) return text.refused
-      setPhoneReminders(on)
+      setPhoneReminders(on ? account.id : null)
       return null
     })
   const toggle = (label: string, on: boolean, change: (on: boolean) => void) => (

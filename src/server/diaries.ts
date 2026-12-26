@@ -116,15 +116,16 @@ function rowOf(value: unknown): Row | null {
 /** A copy with only the known fields, or null if any of them is wrong. */
 function entryOf(value: unknown): Entry | null {
   if (!isObject(value)) return null
-  const { id, practice, startedAt, before, after, counted, shared, taking, endedAt, morning } = value
+  const { id, practice, startedAt, before, after, counted, shared, taking, noticed, endedAt, morning } = value
   if (!isId(id) || typeof practice !== 'boolean' || !isTime(startedAt)) return null
   if (!isMark(before) || !isMark(after) || (counted !== null && typeof counted !== 'boolean')) return null
   if (!isText(taking, LIMITS.taking) || !isText(morning, LIMITS.note) || (endedAt !== null && !isTime(endedAt))) return null
+  if (noticed !== undefined && !isText(noticed, LIMITS.note)) return null
   if (!Array.isArray(shared) || shared.length > MAX_SHARED) return null
   const moments: Entry['shared'] = []
   for (const moment of shared as unknown[]) {
     if (!isObject(moment) || !isId(moment.id) || !isText(moment.text, LIMITS.moment)) return null
     moments.push({ id: moment.id, text: moment.text })
   }
-  return { id, practice, startedAt, before, after, counted, shared: moments, taking, endedAt, morning }
+  return { id, practice, startedAt, before, after, counted, shared: moments, taking, ...(noticed !== undefined && { noticed }), endedAt, morning }
 }

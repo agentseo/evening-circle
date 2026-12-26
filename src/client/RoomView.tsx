@@ -1,10 +1,10 @@
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAccount } from './account.ts'
 import { breathAt } from '../shared/breath.ts'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
 import { type ClientMessage, LIMITS, type Moment, type Person, type SharedMarks } from '../shared/protocol.ts'
 import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
-import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
+import { type Entry, changeOf, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
 import { Invite } from './Circles.tsx'
 import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
@@ -22,6 +22,7 @@ import { words } from './words.ts'
 const WRAP_UP_MS = 15 * 60_000
 const NOTICE_MS = 4_000
 const CLOSING_MS = 2 * 60_000
+const JUST_SAID_MS = 8_000
 
 type Props = ReturnType<typeof useRoom> & {
   session: Session
@@ -52,7 +53,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const soundOn = useSoundOn()
   const mic = room?.mic ?? null
   const talking = mic?.status === 'held'
-  const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now, talking)
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set())
   const [leaving, setLeaving] = useState(false)
   /** Going to bed before the others: the same farewell, only sooner. */
   const [finishing, setFinishing] = useState(false)
@@ -133,7 +134,10 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const marks = boundaries(room.circle)
   const untilStart = marks ? marks.silenceAt - time : null
   const breathingFrom = lit && (phase === 'gather' || phase === 'silence') ? room.circle.startsAt : null
-  const speaking = lit && phase === 'circle' && !talking ? moment : null
+  const moments = room.moments.filter((m) => !hidden.has(m.personId))
+  const latest = moments.at(-1)
+  /** Whose words have just come: their lamp shows it. */
+  const speaking = lit && phase === 'circle' && !talking && latest && time - latest.at < JUST_SAID_MS ? latest : null
   const holder = phase === 'circle' && talking ? room.people.find((p) => p.id === mic.holderId) : undefined
   const { startsAt, farewellAt, kind } = room.circle
   const lastCall = startsAt !== null && time >= planFarewell(kind, startsAt)
@@ -178,7 +182,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
         </button>
       )}
 
-      <section className="panel" aria-live="polite">
+      <section className="panel" data-thread={(phase === 'circle' && lit && !parting && !holder && moments.length > 0) || undefined} aria-live="polite">
         {phase === 'booking' && untilStart !== null && (
           <>
             <h1>{words.booked.title(dayOf(startsAt ?? time, time), me.name)}</h1>
@@ -277,16 +281,14 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                   untilFarewell < CLOSING_MS && <p className="aside">{words.mic.closing(duration(untilFarewell))}</p>
                 )}
               </div>
-            ) : speaking ? (
-              <Spoken
-                key={speaking.id}
-                moment={speaking}
-                name={speaking.personId === me.id ? words.person.you : nameOf(room.people, speaking.personId)}
-                mine={speaking.personId === me.id}
-                host={room.people.some((p) => p.id === speaking.personId && p.host)}
+            ) : moments.length > 0 ? (
+              <Thread
+                moments={moments}
+                meId={me.id}
+                people={room.people}
                 answered={answered}
-                onHear={() => {
-                  if (send({ type: 'heard', momentId: speaking.id })) answer()
+                onHear={(id) => {
+                  if (send({ type: 'heard', momentId: id })) setAnswered(new Set([...answered, id]))
                 }}
               />
             ) : (
@@ -348,12 +350,14 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                   value={entry.after}
                   onChange={(after) => updateEntry(entry.id, { after })}
                 />
+                {entry.before !== null && entry.after !== null && <p className="change">{changeOf(entry)}</p>}
                 <label className="text-field">
-                  {words.diary.takingQuestion}
+                  {words.diary.noticedQuestion}
                   <input
-                    value={entry.taking}
+                    value={entry.noticed ?? ''}
                     maxLength={LIMITS.taking}
-                    onChange={(event) => updateEntry(entry.id, { taking: event.target.value })}
+                    placeholder={words.diary.noticedHint}
+                    onChange={(event) => updateEntry(entry.id, { noticed: event.target.value })}
                   />
                 </label>
               </>
@@ -539,31 +543,77 @@ function PersonSheet(props: SheetProps) {
   )
 }
 
-interface SpokenProps {
-  moment: Moment
-  name: string
-  mine: boolean
-  host: boolean
-  answered: boolean
-  onHear: () => void
+interface ThreadProps {
+  moments: Moment[]
+  meId: string
+  people: Person[]
+  /** What I have already said "I hear you" to. */
+  answered: ReadonlySet<string>
+  onHear: (momentId: string) => void
 }
 
-function Spoken({ moment, name, mine, host, answered, onHear }: SpokenProps) {
+/** Everything written tonight, the newest at the bottom. It follows new words unless I have scrolled up to read. */
+function Thread({ moments, meId, people, answered, onHear }: ThreadProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const following = useRef(true)
+  const [behind, setBehind] = useState(false)
+  const last = moments.at(-1)
+  const toEnd = useCallback(() => {
+    following.current = true
+    setBehind(false)
+    if (box.current) box.current.scrollTop = box.current.scrollHeight
+  }, [])
+  useLayoutEffect(() => {
+    if (following.current || last?.personId === meId) toEnd()
+    else setBehind(true)
+  }, [last?.id, last?.personId, meId, toEnd])
+  // The keyboard opens, or the screen turns.
+  useEffect(() => {
+    if (!box.current) return
+    const watch = new ResizeObserver(() => following.current && toEnd())
+    watch.observe(box.current)
+    return () => watch.disconnect()
+  }, [toEnd])
   return (
-    <figure className="spoken">
-      <blockquote data-long={moment.text.length > 90}>{moment.text}</blockquote>
-      <figcaption>
-        <span>
-          {name}
-          {host && <span className="badge">{words.person.host}</span>}
-        </span>
-        {!mine && (
-          <button type="button" className="hear" disabled={answered} onClick={onHear}>
-            {answered ? words.circle.heardSent : words.circle.hear}
-          </button>
-        )}
-      </figcaption>
-    </figure>
+    <div className="thread-box">
+      <div
+        ref={box}
+        className="thread"
+        role="log"
+        aria-label={words.circle.title}
+        tabIndex={0}
+        onScroll={({ currentTarget: { scrollHeight, scrollTop, clientHeight } }) => {
+          following.current = scrollHeight - scrollTop - clientHeight < 40
+          if (following.current) setBehind(false)
+        }}
+      >
+        <h1>{words.circle.title}</h1>
+        {moments.map(({ id, personId, text }) => {
+          const mine = personId === meId
+          return (
+            <figure key={id} className="said" data-mine={mine || undefined}>
+              {!mine && (
+                <figcaption>
+                  {nameOf(people, personId)}
+                  {people.some((p) => p.id === personId && p.host) && <span className="badge">{words.person.host}</span>}
+                </figcaption>
+              )}
+              <blockquote>{text}</blockquote>
+              {!mine && (
+                <button type="button" className="hear" disabled={answered.has(id)} onClick={() => onHear(id)}>
+                  {answered.has(id) ? words.circle.heardSent : words.circle.hear}
+                </button>
+              )}
+            </figure>
+          )
+        })}
+      </div>
+      {behind && (
+        <button type="button" className="button newer" onClick={toEnd}>
+          {words.circle.newer}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -602,22 +652,29 @@ function Composer({ left, online, arrived, refusedAt, onShare }: ComposerProps) 
     if (text.trim() && !sending) setSending({ id: newId(), text })
   }
   return (
-    <form className="composer" onSubmit={submit}>
+    <form className="composer message" onSubmit={submit}>
       <textarea
         value={text}
         onChange={(event) => setText(event.target.value)}
+        onKeyDown={(event) => {
+          // Shift+Enter makes a new line. While a word is being composed, Enter only picks it.
+          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+          event.preventDefault()
+          event.currentTarget.form?.requestSubmit()
+        }}
+        enterKeyHint="send"
         placeholder={words.circle.placeholder}
         aria-label={words.circle.placeholder}
         maxLength={LIMITS.moment}
-        rows={2}
+        rows={1}
         readOnly={sending !== null}
       />
-      <div>
-        <span className="aside">{words.circle.left(left)}</span>
-        <button type="submit" className="button" disabled={!text.trim() || sending !== null}>
-          {words.circle.share}
-        </button>
-      </div>
+      <button type="submit" className="send" aria-label={words.circle.share} disabled={!text.trim() || sending !== null}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 19V5.5M6 11l6-6 6 6" />
+        </svg>
+      </button>
+      {left < LIMITS.momentsPerPerson && <p className="aside">{words.circle.left(left)}</p>}
     </form>
   )
 }
@@ -694,57 +751,6 @@ function useSharedMarks(entry: Entry | undefined): SharedMarks | undefined {
   }, [before, after, counted])
 }
 
-const RECENT_MS = 20_000
-
-/** Shows moments one at a time, so that everyone gets the room to be read. */
-function useSpokenMoment(
-  moments: Moment[] | null,
-  hidden: ReadonlySet<string>,
-  now: () => number,
-  paused: boolean,
-) {
-  const [current, setCurrent] = useState<Moment | null>(null)
-  const [answered, setAnswered] = useState(false)
-  const seen = useRef(new Set<string>())
-
-  // Whoever comes in or reloads joins the present: older moments stay with their lamps.
-  const entered = useRef(false)
-  if (moments && !entered.current) {
-    entered.current = true
-    for (const m of moments) if (now() - m.at > RECENT_MS) seen.current.add(m.id)
-  }
-
-  const waiting = useMemo(() => (moments ?? []).filter((m) => !hidden.has(m.personId)), [moments, hidden])
-  const queue = useRef(waiting)
-  queue.current = waiting
-
-  const advance = useCallback(() => {
-    const next = queue.current.find((m) => !seen.current.has(m.id))
-    if (next) seen.current.add(next.id)
-    setCurrent(next ?? null)
-    setAnswered(false)
-  }, [])
-
-  useEffect(() => {
-    if (!paused && !current && waiting.some((m) => !seen.current.has(m.id))) advance()
-  }, [paused, current, waiting, advance])
-  useEffect(() => {
-    if (paused || !current) return
-    const behind = queue.current.filter((m) => !seen.current.has(m.id)).length
-    const comfortable = Math.min(5_000 + current.text.length * 55, 16_000)
-    const timer = setTimeout(advance, behind > 3 ? Math.max(comfortable / 2, 3_000) : comfortable)
-    return () => clearTimeout(timer)
-  }, [paused, current, advance])
-
-  // What has been taken out of the circle leaves the screen at once, not when its turn ends.
-  const withdrawn = current !== null && !(moments ?? []).some((m) => m.id === current.id)
-  useEffect(() => {
-    if (withdrawn) setCurrent(null)
-  }, [withdrawn])
-
-  const visible = current && !withdrawn && !hidden.has(current.personId) ? current : null
-  return { moment: visible, answered, answer: () => setAnswered(true) }
-}
 
 function nameOf(people: { id: string; name: string }[], id: string): string {
   return people.find((p) => p.id === id)?.name ?? ''

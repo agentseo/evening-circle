@@ -64,57 +64,46 @@ export async function allowReminders(): Promise<boolean> {
   }
 }
 
-/** One plan at a time: two at once would undo each other. */
-let planning: Promise<void> = Promise.resolve()
+/** One change at a time: two at once would undo each other. */
+let changing: Promise<void> = Promise.resolve()
+
+function change(work: (reminders: NonNullable<Plugins['LocalNotifications']>) => Promise<void>): Promise<void> {
+  changing = changing.then(async () => {
+    const reminders = plugins()?.LocalNotifications
+    // At worst it doesn't ring, or rings once too often.
+    if (reminders) await work(reminders).catch(() => undefined)
+  })
+  return changing
+}
 
 /** Exactly these circles will ring, this many minutes before. Whatever was planned earlier is dropped. */
-export function planReminders(circles: { id: string; startsAt: number }[], minutes: number[]): Promise<void> {
-  planning = planning.then(async () => {
-    const reminders = plugins()?.LocalNotifications
-    if (!reminders) return
-    try {
-      await forgetAllReminders()
-      const ahead = circles
-        .flatMap(({ id, startsAt }) => minutes.map((before) => ({ id, before, at: startsAt - before * 60_000 })))
-        .filter(({ at }) => at > Date.now())
-      if (ahead.length === 0) return
-      // Asking for an exact alarm without the right to one would throw the person into system settings.
-      const exact = (await reminders.checkExactNotificationSetting()).exact_alarm === 'granted'
-      await reminders.schedule({
-        notifications: ahead.map(({ id, before, at }) => ({
-          id: reminderId(id, before),
-          title: 'Evening Circle',
-          body: words.booked.reminder(before),
-          schedule: { at: new Date(at), allowWhileIdle: true },
-          isExactNotification: exact,
-        })),
-      })
-    } catch {
-      // At worst it doesn't ring.
-    }
+export const planReminders = (circles: { id: string; startsAt: number }[], minutes: number[]): Promise<void> =>
+  change(async (reminders) => {
+    const { notifications: old } = await reminders.getPending()
+    if (old.length > 0) await reminders.cancel({ notifications: old.map(({ id }) => ({ id })) })
+    const ahead = circles
+      .flatMap(({ id, startsAt }) => minutes.map((before) => ({ id, before, at: startsAt - before * 60_000 })))
+      .filter(({ at }) => at > Date.now())
+    if (ahead.length === 0) return
+    // Asking for an exact alarm without the right to one would throw the person into system settings.
+    const exact = (await reminders.checkExactNotificationSetting()).exact_alarm === 'granted'
+    await reminders.schedule({
+      notifications: ahead.map(({ id, before, at }) => ({
+        id: reminderId(id, before),
+        title: 'Evening Circle',
+        body: words.booked.reminder(before),
+        schedule: { at: new Date(at), allowWhileIdle: true },
+        isExactNotification: exact,
+      })),
+    })
   })
-  return planning
-}
 
 /** The place was given up, so nothing should ring. */
-export async function forgetReminders(circleId: string): Promise<void> {
-  try {
-    await plugins()?.LocalNotifications?.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(circleId, before / 60_000) })) })
-  } catch {
-    // At worst it rings once.
-  }
-}
+export const forgetReminders = (circleId: string): Promise<void> =>
+  change((reminders) => reminders.cancel({ notifications: REMINDERS.map((before) => ({ id: reminderId(circleId, before / 60_000) })) }))
 
 /** Whoever left this phone has no circles on it. */
-export async function forgetAllReminders(): Promise<void> {
-  const reminders = plugins()?.LocalNotifications
-  try {
-    const { notifications = [] } = (await reminders?.getPending()) ?? {}
-    if (notifications.length > 0) await reminders?.cancel({ notifications: notifications.map(({ id }) => ({ id })) })
-  } catch {
-    // At worst it rings once.
-  }
-}
+export const forgetAllReminders = (): Promise<void> => planReminders([], [])
 
 /** Offers the text to other apps as a file: a WebView cannot download one. */
 export async function shareText(name: string, text: string): Promise<boolean> {

@@ -75,7 +75,7 @@ export function Home({ circles, offline, now, reload, onJoin, onEnter, onAlone, 
   const others = (circles?.length ?? 0) - 1
 
   return (
-    <main className="screen">
+    <main className="screen front">
       <Field people={[WELCOME, ...coming]} meId={WELCOME.id} breathingFrom={null} now={Date.now} speakerId={null} hidden={NOBODY} flare={0} />
       {!account && canSignIn && (
         <button type="button" className="button corner" onClick={onSignIn}>

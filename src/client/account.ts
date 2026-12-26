@@ -98,15 +98,14 @@ export async function goToGoogle(onLeave?: () => void): Promise<SignInError | nu
 }
 
 export async function setReminders(change: Partial<ReminderChoice>): Promise<boolean> {
-  const id = state.account?.id
+  // An answer to what was asked before this change would bring the old choice back.
+  const mine = ++asked
   const response = await call('/api/me/reminders', 'POST', change)
-  if (response?.status === 401) void loadAccount()
   const reminders = response?.ok ? ((await response.json().catch(() => null)) as ReminderChoice | null) : null
-  if (!reminders) return false
-  // What was asked before this change would bring the old choice back.
-  asked += 1
-  if (state.account && state.account.id === id) publish({ account: { ...state.account, reminders } })
-  return true
+  if (reminders && mine === asked && state.account) publish({ account: { ...state.account, reminders } })
+  // Something newer is on its way, or the account has gone: ask how things stand now.
+  else if (reminders || response?.status === 401) void loadAccount()
+  return reminders !== null
 }
 
 function leftBehind(): void {

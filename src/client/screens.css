@@ -67,3 +67,34 @@ input[type='time'] { color-scheme: dark; }
 .taken { display: grid; justify-items: start; gap: .7rem; }
 
 .code { display: block; width: min(13rem, 60vw); height: auto; margin: .4rem auto; border-radius: 12px; }
+
+/* What has been written tonight, as in any messenger: the newest at the bottom, mine on the right. */
+.panel[data-thread] { height: 72%; overflow: hidden; }
+.panel > .thread-box { position: relative; flex: 1 1 0; min-height: 0; width: 100%; }
+.thread {
+  display: flex; flex-direction: column; gap: .55rem; height: 100%; overflow-y: auto; overscroll-behavior: contain;
+  mask-image: linear-gradient(transparent, #000 1.2rem); padding-top: 1.2rem;
+}
+.thread h1 { font-size: 1.15rem; color: var(--soft); margin-top: auto; padding-bottom: .3rem; }
+.thread > * { flex: none; }
+.said { max-width: 86%; align-self: flex-start; display: grid; justify-items: start; text-align: left; animation: surface .5s ease-out; }
+.said[data-mine] { align-self: flex-end; justify-items: end; }
+.said figcaption { padding: 0 .9rem .1rem; color: var(--soft); font-size: .95rem; }
+.said blockquote { padding: .55rem .9rem; border-radius: 18px 18px 18px 4px; background: var(--raised); line-height: 1.35; overflow-wrap: anywhere; white-space: pre-line; }
+.said[data-mine] blockquote { border-radius: 18px 18px 4px 18px; background: #2a2118; }
+.said .hear { border: 0; padding: 0 .9rem; font-size: 1rem; }
+.newer { position: absolute; bottom: .4rem; left: 50%; transform: translateX(-50%); min-height: 44px; box-shadow: 0 4px 16px rgb(0 0 0 / .5); white-space: nowrap; }
+
+.message { grid-template-columns: 1fr 48px; align-items: end; gap: .4rem .5rem; }
+.message textarea { field-sizing: content; min-height: 48px; max-height: 7.5rem; border-radius: 24px; padding: .65rem 1.1rem; }
+.message .aside { grid-column: 1 / -1; }
+.send { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--flame); color: var(--on-flame); }
+.send:disabled { background: var(--raised); color: var(--soft); }
+.send svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.change { color: var(--flame); }
+
+/* On a short screen the first page gives up some of the sky, so that its last line is in sight. */
+@media (max-height: 700px) {
+  .front .field { min-height: 6.5rem; }
+  .front .panel { max-height: 84%; }
+}

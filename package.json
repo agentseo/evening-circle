@@ -19,6 +19,7 @@
     "test:own": "vite build && node test/e2e/own.ts",
     "test:alone": "vite build && node test/e2e/alone.ts",
     "test:app": "vite build && node test/e2e/app.ts",
+    "test:diary": "vite build && node test/e2e/diary.ts",
     "test:voice": "vite build && node test/e2e/voice.ts"
   },
   "dependencies": {

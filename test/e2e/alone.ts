@@ -87,10 +87,30 @@ try {
   await ana.getByPlaceholder('A good moment from my day…').fill('The river was warm.')
   await press(ana, 'Share')
   await says(ana, 'The river was warm.')
+  // Nothing written tonight disappears: it can be scrolled back to.
+  const long = 'A long walk home, slowly, along the canal and past the market. '.repeat(4).trim()
+  for (const text of [long, 'Tea with ginger.']) {
+    await ana.getByPlaceholder('A good moment from my day…').fill(text)
+    await ana.getByPlaceholder('A good moment from my day…').press('Enter')
+    await says(ana, text)
+  }
+  await says(ana, 'You’ve shared yours.')
+  await fits(ana, 'Say good night')
+  await shot(ana, 'a4-thread')
+  const seen = (text: string) => ana.evaluate((t) => {
+    const said = [...document.querySelectorAll('.said')].find((e) => e.textContent?.includes(t))?.getBoundingClientRect()
+    const box = document.querySelector('.thread')?.getBoundingClientRect()
+    return !!said && !!box && said.bottom <= box.bottom + 1 && said.top >= box.top - 1
+  }, text)
+  assert.equal(await seen('Tea with ginger.'), true, 'the newest is in sight')
+  await ana.locator('.thread').hover()
+  await ana.mouse.wheel(0, -2_000)
+  await ana.waitForTimeout(200)
+  assert.equal(await seen('The river was warm.'), true, 'the first one is still there')
 
   await press(ana, 'Say good night')
   await press(ana, 'Calm')
-  await ana.getByLabel('What are you taking with you?').fill('The river.')
+  await ana.getByLabel('What did you notice?').fill('The river.')
   await shot(ana, 'a5-farewell')
   await press(ana, 'Good night')
   await says(ana, 'Your words are in your diary.')

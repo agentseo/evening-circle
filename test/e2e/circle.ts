@@ -133,7 +133,8 @@ try {
   await ana.page.evaluate(() => {
     for (const socket of (window as unknown as { sockets: WebSocket[] }).sockets) socket.close()
   })
-  await share.click()
+  // As in any messenger: Shift+Enter is a new line, Enter sends.
+  await box.press('Enter')
   if (full) await ana.page.setViewportSize(full)
   await says(niran.page, 'I called my sister and we laughed about nothing.')
   await niran.page.waitForTimeout(1_300)
@@ -154,12 +155,12 @@ try {
 
   await says(ana.page, 'Time for bed', 95_000)
   await ana.page.getByRole('button', { name: 'Calm', exact: true }).click()
-  await ana.page.getByLabel('What are you taking with you?').fill('Call her for no reason.')
+  await ana.page.getByLabel('What did you notice?').fill('Call her for no reason.')
   await shot(ana, '8-farewell')
   await niran.page.getByRole('button', { name: 'Almost calm' }).click()
-  await niran.page.getByLabel('Count my two answers').check()
+  await niran.page.getByLabel('Help us see whether the circle helps').check()
   await niran.page.waitForTimeout(300)
-  await niran.page.getByLabel('What are you taking with you?').fill('Half a thou')
+  await niran.page.getByLabel('What did you notice?').fill('Half a thou')
   await shot(niran, '8-farewell')
   for (const { page } of [ana, niran]) {
     const button = await page.getByRole('button', { name: 'Good night' }).boundingBox()
@@ -192,7 +193,7 @@ try {
   await niran.page.getByLabel('What stayed with me?').fill('Slept with the window open.')
   await niran.page.reload()
   await niran.page.getByRole('button', { name: 'Diary', exact: true }).click()
-  await niran.page.getByRole('button', { name: /circle at .*Slept with the window open/ }).click()
+  await niran.page.getByRole('button', { name: /Slept with the window open/ }).click()
   assert.equal(await niran.page.getByLabel('What stayed with me?').inputValue(), 'Slept with the window open.')
   await says(niran.page, 'In between → Almost calm')
   assert.equal(await niran.page.getByText('I called my sister').count(), 0, 'only my own words are kept')

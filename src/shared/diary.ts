@@ -11,6 +11,8 @@ export interface Entry {
   counted: boolean | null
   shared: { id: string; text: string }[]
   taking: string
+  /** What has changed in me by the end of the evening. Absent in entries older than the question. */
+  noticed?: string
   /** When they put out their lamp. The end of the day, not the beginning of sleep. */
   endedAt: number | null
   morning: string

@@ -148,6 +148,7 @@ export function keepCircle(circle: CircleInfo, meId: string, moments: Moment[]):
       counted: null,
       shared: [],
       taking: '',
+      noticed: '',
       endedAt: null,
       morning: '',
     }
@@ -278,6 +279,11 @@ export function lastNight(all: Entry[], now: number): Entry | null {
 
 const time = (at: number) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' }).format(at)
 
+/** The day this evening belongs to, on this device's calendar. */
+export const dayKey = (at: number) => new Date(at).setHours(0, 0, 0, 0)
+
+export const clockOf = (entry: Entry) => words.diary.at(time(entry.startedAt), entry.practice)
+
 export function titleOf(entry: Entry): string {
   const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(entry.startedAt)
   return words.diary.entry(day, time(entry.startedAt), entry.practice)
@@ -304,6 +310,7 @@ export function toMarkdown(all: Entry[]): string {
         entry.shared.length > 0 && `**${words.diary.shared}**`,
         ...entry.shared.map((s) => quote(s.text)),
         entry.taking.trim() && `**${words.diary.taking}**\n\n${quote(entry.taking.trim())}`,
+        entry.noticed?.trim() && `**${words.diary.noticed}**\n\n${quote(entry.noticed.trim())}`,
         endOf(entry),
         entry.morning.trim() && `**${words.diary.morning}**\n\n${quote(entry.morning.trim())}`,
       ]

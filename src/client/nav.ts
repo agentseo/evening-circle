@@ -151,6 +151,15 @@ export function useNav() {
     place,
     /** Opens a screen above this one. */
     open: useCallback((to: Place) => inTurn(() => push(to)), [inTurn, push]),
+    /** Another page in place of this one: "back" still leads out of both. */
+    swap: useCallback(
+      (to: Place) =>
+        inTurn(() => {
+          keep({ ...step.current, place: to }, 'replace')
+          scrollTo(0, 0)
+        }),
+      [inTurn, keep],
+    ),
     /** From any other tab, "back" leads to the circle. */
     toTab: useCallback(
       (tab: Tab) =>

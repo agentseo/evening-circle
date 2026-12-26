@@ -39,7 +39,7 @@ export function App() {
   const [lastNight, setNight] = useState<{ until: number; practice: boolean; skipped?: boolean; circleId: string; startsAt: number | null; of: string | null } | null>(null)
   const me = account?.id ?? null
   const night = lastNight?.of === me ? lastNight : null
-  const { place, open, toTab, home, back, hold } = useNav()
+  const { place, open, swap, toTab, home, back, hold } = useNav()
   /** Asks about the circle on the screen anew. */
   const [tries, setTries] = useState(0)
   const [removed, setRemoved] = useState(false)
@@ -110,7 +110,7 @@ export function App() {
     async (force: boolean) => {
       const result = await leaveDiary(signOut, force)
       if (result !== 'done') return result
-      setPhoneReminders(false)
+      setPhoneReminders(null)
       void forgetAllReminders()
       enter(null)
       home()
@@ -122,7 +122,7 @@ export function App() {
     () =>
       deleteAccount(() => {
         dropDiary()
-        setPhoneReminders(false)
+        setPhoneReminders(null)
         void forgetAllReminders()
         enter(null)
         home()
@@ -134,7 +134,7 @@ export function App() {
   useEffect(() => hold(inside), [hold, inside])
   const seen = useCircles(account === undefined ? undefined : (account?.id ?? null), inside)
   const { circles, reload } = seen
-  usePlannedReminders(circles, account?.reminders)
+  usePlannedReminders(circles, account)
   // A place taken or given up changes the list at once.
   useEffect(() => void reload(), [session, reload])
 
@@ -174,7 +174,7 @@ export function App() {
   )
   if (tab === 'diary') {
     const entry = entries.find((e) => e.id === place.entry)
-    if (entry) return <EntryPage key={entry.id} entry={entry} onBack={back} tabs={tabs} />
+    if (entry) return <EntryPage key={entry.id} entry={entry} onSwap={(id) => swap({ tab, entry: id })} onBack={back} tabs={tabs} />
     return <DiaryPage claim={account?.diary ?? null} onOpen={(id) => open({ tab, entry: id })} tabs={tabs} />
   }
   if (tab === 'you') {
