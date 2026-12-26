@@ -4,3 +4,4 @@ data/
 .env*
 *.log
 test-artifacts/
+.larec.json

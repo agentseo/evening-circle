@@ -99,11 +99,19 @@ export function useDiary(): { entries: Entry[]; kept: boolean } {
 /** Everything about a practice circle is short, including the night after it. */
 export const nightOf = (practice: boolean) => (practice ? 10_000 : 4 * HOUR)
 
+const nightFrom = (entry: Entry) => entry.endedAt ?? entry.startedAt
+
+/** When the morning comes after this circle, or null if nobody here was in it. */
+export function morningAfter(circleId: string): number | null {
+  const entry = entries.find((e) => e.id.startsWith(`${circleId}.`))
+  return entry ? nightFrom(entry) + nightOf(entry.practice) : null
+}
+
 /** The entry to greet this morning with. */
 export function lastNight(all: Entry[], now: number): Entry | null {
   const last = all.toSorted((a, b) => b.startedAt - a.startedAt)[0]
   if (!last) return null
-  const age = now - (last.endedAt ?? last.startedAt)
+  const age = now - nightFrom(last)
   return age > nightOf(last.practice) && age < 30 * HOUR ? last : null
 }
 

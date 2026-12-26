@@ -106,6 +106,8 @@ export function useRoom(session: Session | null) {
     tab.current = newId()
 
     const connect = () => {
+      // The old connection may never report its end. Whatever waits for a new one must hear about it.
+      dispatch({ type: 'offline' })
       const url = new URL(`/ws/${session.circleId}`, location.href)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       const ws = new WebSocket(url)

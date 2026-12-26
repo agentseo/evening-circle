@@ -57,7 +57,7 @@ Phones allow the microphone only over HTTPS.
 
 On a server with Docker, put the same variables in `.env` next to `docker-compose.yml` and run
 `docker-compose up -d --build`. The app listens on `127.0.0.1:4300`; a web server in front must add HTTPS
-and pass on `Host`, `X-Forwarded-For` and WebSocket upgrades.
+and pass on `Host`, `X-Forwarded-For`, `X-Forwarded-Proto` and WebSocket upgrades.
 
 ## How it works
 

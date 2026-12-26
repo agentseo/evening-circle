@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { cancelBooking } from './api.ts'
 import { boundaries } from '../shared/phase.ts'
-import { nightOf } from './diary.ts'
+import { morningAfter, nightOf } from './diary.ts'
 import { DiaryPage } from './DiaryPage.tsx'
 import { Home } from './Home.tsx'
 import { Night, Replaced, RoomView } from './RoomView.tsx'
@@ -26,13 +26,12 @@ export function App() {
     if (room.end !== 'unknown' && room.end !== 'over') return
     // Whoever was in the circle goes to sleep. Whoever missed it is shown the next one.
     const closedAt = circle && boundaries(circle)?.closedAt
-    if (wasThere && closedAt) {
-      // The phone may have slept through the end. Then the morning is already here.
-      const morning = closedAt + nightOf(circle.kind === 'practice')
-      if (Date.now() < morning) setMorningAt(morning)
-    }
+    // The phone may have slept through the end. Then the morning is already here.
+    // Or it dropped the page, and only the diary remembers the evening.
+    const morning = wasThere && closedAt ? closedAt + nightOf(circle.kind === 'practice') : session && morningAfter(session.circleId)
+    if (morning && Date.now() < morning) setMorningAt(morning)
     enter(null)
-  }, [room.end, wasThere, circle, enter])
+  }, [room.end, wasThere, circle, session, enter])
 
   useEffect(() => {
     if (morningAt === null) return
