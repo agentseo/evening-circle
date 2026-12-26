@@ -9,9 +9,16 @@ at=${3:?for example 2026-12-26T23:00:00+07:00, or practice}
 case $dir in *[!A-Za-z0-9/._-]*) echo "The directory may contain only letters, digits and / . _ -" >&2; exit 1 ;; esac
 [ "$at" = practice ] && at=
 
-# The two are easily swapped when they are pasted.
-case ${GOOGLE_CLIENT_ID:-} in ''|*.apps.googleusercontent.com) ;; *) echo "GOOGLE_CLIENT_ID does not look like a client id" >&2; exit 1 ;; esac
-case ${GOOGLE_CLIENT_SECRET:-} in *.apps.googleusercontent.com) echo "GOOGLE_CLIENT_SECRET holds a client id" >&2; exit 1 ;; esac
+# Google's keys have a shape of their own, so they are found even among quotes or a whole pasted JSON file.
+found() { printf '%s\n' "$1" | grep -oE "$2" | head -n 1; }
+if [ -n "${GOOGLE_CLIENT_ID:-}" ]; then
+  GOOGLE_CLIENT_ID=$(found "$GOOGLE_CLIENT_ID" '[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com')
+  [ -n "$GOOGLE_CLIENT_ID" ] || { echo "GOOGLE_CLIENT_ID holds no client id" >&2; exit 1; }
+fi
+if [ -n "${GOOGLE_CLIENT_SECRET:-}" ]; then
+  GOOGLE_CLIENT_SECRET=$(found "$GOOGLE_CLIENT_SECRET" 'GOCSPX-[A-Za-z0-9_-]+')
+  [ -n "$GOOGLE_CLIENT_SECRET" ] || { echo "GOOGLE_CLIENT_SECRET holds no client secret" >&2; exit 1; }
+fi
 
 # Put together first: a missing key must stop us before anything on the server changes.
 # In single quotes compose changes nothing else in a value.
