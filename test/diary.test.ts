@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
+import type { Row } from '../src/shared/diary.ts'
 import type { CircleInfo, Moment } from '../src/shared/protocol.ts'
 
 /** A browser's storage, which can also refuse to work. */
@@ -32,7 +33,7 @@ const circle = (id: string, at = startsAt): CircleInfo => ({
   booked: 2, solo: false,
 })
 const moment = (id: string, personId: string, text: string): Moment => ({ id, personId, text, at: startsAt })
-const onDisk = () => JSON.parse(disk.get('circle.diary') ?? '[]')
+const onDisk = () => JSON.parse(disk.get('circle.diary') ?? '[]').flatMap((row: Row) => (row.entry ? [row.entry] : []))
 
 beforeEach(() => {
   full = locked = false
@@ -111,4 +112,35 @@ test('the file has every answer, and nothing about the skipped ones', () => {
   clearDiary()
   keepCircle(circle('b'), 'me', [])
   assert.match(toMarkdown(onDisk()), /^# Your diary\n\n## [^\n]+\n$/)
+})
+
+test('a diary saved before there were accounts is still read', async () => {
+  const { openDiary } = await import('../src/client/diary.ts')
+  const old = {
+    id: a, practice: false, startedAt: startsAt, before: 2, after: null, counted: null,
+    shared: [], taking: 'Old words', endedAt: startsAt + HOUR, morning: '',
+  }
+  openDiary(undefined)
+  disk.set('circle.diary.old', JSON.stringify([old]))
+  openDiary('old')
+  const [row] = JSON.parse(disk.get('circle.diary.old') ?? '[]')
+  assert.deepEqual(row, { id: a, updatedAt: startsAt + HOUR, entry: old })
+  openDiary(null)
+})
+
+test('while the account is unknown nothing is read or written, and no words are lost', async () => {
+  const { openDiary } = await import('../src/client/diary.ts')
+  openDiary('first')
+  keepCircle(circle('a'), 'me', [])
+  openDiary(undefined)
+  const before = [...disk]
+  keepCircle(circle('a'), 'me', [moment('1', 'me', 'Rain')])
+  updateEntry(a, { taking: 'Tea' })
+  assert.deepEqual([...disk], before)
+  openDiary('second')
+  assert.equal(disk.get('circle.diary.second'), '[]', 'not into somebody else’s diary')
+  const [row] = JSON.parse(disk.get('circle.diary.first') ?? '[]')
+  assert.deepEqual([row.entry.taking, row.entry.shared[0].text], ['Tea', 'Rain'])
+  openDiary(null)
+  assert.deepEqual(onDisk(), [])
 })

@@ -10,16 +10,24 @@ import {
   toMarkdown,
   updateEntry,
   useDiary,
+  useDiaryOwner,
 } from './diary.ts'
+import { diaryWords } from './diary-words.ts'
+import { isApp, shareText } from './native.ts'
 import { words } from './words.ts'
+
+const FILE = 'evening-circle-diary.md'
 
 export function DiaryPage({ onBack }: { onBack: () => void }) {
   const { entries, kept } = useDiary()
+  const inAccount = typeof useDiaryOwner() === 'string'
+  const [notShared, setNotShared] = useState(false)
   return (
     <main className="page">
       <h1>{words.diary.title}</h1>
-      <p className="aside">{entries.length === 0 ? words.diary.empty : words.diary.note}</p>
-      {!kept && <p className="error">{words.diary.notKept}</p>}
+      {entries.length === 0 && <p className="aside">{words.diary.empty}</p>}
+      {(inAccount || entries.length > 0) && <p className="aside">{inAccount ? diaryWords.inAccount : words.diary.note}</p>}
+      {!kept && <p className="error">{inAccount ? diaryWords.notKeptHere : words.diary.notKept}</p>}
       {entries
         .toSorted((a, b) => b.startedAt - a.startedAt)
         .map((entry) => (
@@ -36,9 +44,14 @@ export function DiaryPage({ onBack }: { onBack: () => void }) {
         ))}
       {entries.length > 0 && (
         <>
-          <button type="button" className="primary" onClick={() => download(entries)}>
+          <button
+            type="button"
+            className="primary"
+            onClick={async () => setNotShared(!(await download(entries)))}
+          >
             {words.diary.download}
           </button>
+          {notShared && <p className="error">{diaryWords.notShared}</p>}
           <Remove label={words.diary.clear} question={words.diary.clearSure} onRemove={clearDiary} />
         </>
       )}
@@ -86,7 +99,7 @@ export function Morning({ entry }: { entry: Entry }) {
   )
 }
 
-function Remove({ label, question, onRemove }: { label: string; question: string; onRemove: () => void }) {
+export function Remove({ label, question, onRemove }: { label: string; question: string; onRemove: () => void }) {
   const [asked, setAsked] = useState(false)
   if (!asked) {
     return (
@@ -108,12 +121,16 @@ function Remove({ label, question, onRemove }: { label: string; question: string
   )
 }
 
-function download(entries: Entry[]): void {
+/** False when the app could not hand the file over. */
+async function download(entries: Entry[]): Promise<boolean> {
+  // The app's web view can't save a blob: there the file goes to whatever the person picks.
+  if (isApp()) return shareText(FILE, toMarkdown(entries))
   const url = URL.createObjectURL(new Blob([toMarkdown(entries)], { type: 'text/markdown;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'evening-circle-diary.md'
+  link.download = FILE
   link.click()
   // Phones may ask where to save first, and need the file until then.
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  return true
 }
