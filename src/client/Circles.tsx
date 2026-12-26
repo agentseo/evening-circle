@@ -160,9 +160,10 @@ export function Invite({ circleId }: { circleId: string }) {
 /** For a phone held next to this one. Drawn here: the link goes nowhere else. */
 function Code({ url }: { url: string }) {
   const { data, size } = encode(url, { border: 3 })
+  const show = useCallback((code: SVGSVGElement | null) => code?.scrollIntoView({ block: 'center' }), [])
   const dark = data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : [])))
   return (
-    <svg className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={words.circles.codeAlt} shapeRendering="crispEdges">
+    <svg ref={show} className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={words.circles.codeAlt} shapeRendering="crispEdges">
       <rect width={size} height={size} fill="#fff" />
       <path d={dark.join('')} fill="#000" />
     </svg>

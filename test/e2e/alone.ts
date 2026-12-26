@@ -52,7 +52,8 @@ try {
   await agreeAs(ana, 'Ana')
   await says(ana, 'No rush. Your place stays')
   await press(ana, 'Show a QR code')
-  await ana.getByRole('img', { name: 'QR code with the link to this circle' }).waitFor()
+  const code = await ana.getByRole('img', { name: 'QR code with the link to this circle' }).boundingBox()
+  assert.ok(code && code.y >= 0 && code.y + code.height <= 580, 'the whole code can be seen above the menu')
   await shot(ana, 'a2-door')
 
   // Niran can't come tonight. Nobody asks why, and tomorrow is one tap away.
