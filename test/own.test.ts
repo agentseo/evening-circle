@@ -216,14 +216,15 @@ test('a reminder is a letter with a link into the circle', async () => {
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`
   const cookie = await signIn(base, 'sun@example.org')
   const { account } = (await (await fetch(`${base}/api/me`, { headers: { cookie } })).json()) as MeResponse
-  accounts.remind([account!.id, 'nobody'], { circleId: 'abc', minutes: 60 })
+  accounts.remind([account!.id, 'nobody'], { circleId: 'abc', minutes: 60, others: 2 })
   await new Promise((r) => setTimeout(r, 10))
   const letter = letters.at(-1)
   assert.deepEqual([letter?.to, letter?.subject], ['sun@example.org', 'Your circle starts in an hour'])
   assert.match(letter?.text ?? '', /https:\/\/circle\.example\/#c=abc/)
+  assert.match(letter?.text ?? '', /2 more people have a place beside you\./)
 })
 
-test('a daily evening: tomorrow opens when today begins, once, also after a restart', async () => {
+test('a daily evening: today and tomorrow are always there, once each, also after a restart', async () => {
   const { Circles } = await import('../src/server/circles.ts')
   const DAY = 24 * 60 * MIN
   const clock = { now: Math.ceil(Date.now() / STEP) * STEP }
@@ -238,25 +239,25 @@ test('a daily evening: tomorrow opens when today begins, once, also after a rest
   const times = () => circles.list(null).map((c) => c.startsAt)
   let circles = start()
   const first = circles.next()
-  assert.deepEqual(times(), [today])
+  assert.deepEqual(times(), [today, today + DAY])
   first?.book('Ana', 'ana')
   clock.now = today - 1
   circles.plan()
-  assert.deepEqual(times(), [today])
+  assert.deepEqual(times(), [today, today + DAY])
 
   clock.now = today
   circles.plan()
   circles.plan()
-  assert.deepEqual(times(), [today, today + DAY])
+  assert.deepEqual(times(), [today, today + DAY, today + 2 * DAY])
   assert.equal(circles.next()?.id, first?.id)
   circles = start()
-  assert.deepEqual(times(), [today, today + DAY])
+  assert.deepEqual(times(), [today, today + DAY, today + 2 * DAY])
   assert.equal(circles.next()?.info.booked, 1)
 
   // Said good night: the next one to join is tomorrow's.
   clock.now = today + 40 * MIN
   circles = start()
-  assert.deepEqual(times(), [today + DAY])
+  assert.deepEqual(times(), [today + DAY, today + 2 * DAY])
   assert.equal(circles.next()?.info.booked, 0)
 })
 
@@ -280,9 +281,7 @@ test('nobody makes an open circle against a daily evening, not even days ahead',
   assert.ok('key' in circles.make('mika', 'Mika', today + 3 * DAY - 30 * MIN, true))
   assert.ok('key' in circles.make('mika', 'Mika', today + 3 * DAY, false))
 
-  // The day comes, and hers becomes the official one: it stays when she leaves.
-  clock.now = today + MIN
-  circles.plan()
+  // Hers has become the official one: it stays when she leaves.
   const room = circles.get(early.circleId)
   assert.equal(room?.madeBy('ana'), false)
   room?.forgetAccount('ana')

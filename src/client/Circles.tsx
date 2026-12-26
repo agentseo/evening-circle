@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react'
+import { encode } from 'uqr'
 import { OWN, phaseAt } from '../shared/phase.ts'
 import type { Listed } from '../shared/protocol.ts'
 import { lookAt } from './api.ts'
@@ -104,6 +105,7 @@ export function CirclePage({ id, onJoin, onEnter, onBack, tabs }: PageProps) {
       {!circle.open && <p>{by && circle.mine === null ? words.circles.invitedBy(by) : words.circles.privateHint}</p>}
       <p>{circle.kind === 'practice' ? words.home.practiceInvitation : words.home.invitation}</p>
       <p className="aside">{late ? words.circles.ending : stateOf(circle, now)}</p>
+      {circle.mine === null && !late && circle.kind === 'evening' && <p className="aside">{words.home.free}</p>}
       {circle.mine === 'going' ? (
         <button type="button" className="primary" onClick={onEnter}>
           {words.circles.comeIn}
@@ -125,6 +127,7 @@ export function CirclePage({ id, onJoin, onEnter, onBack, tabs }: PageProps) {
 /** Hands the link over: by the phone's own menu where there is one, otherwise by copying. */
 export function Invite({ circleId }: { circleId: string }) {
   const [copied, setCopied] = useState<boolean | null>(null)
+  const [code, setCode] = useState(false)
   const url = linkTo(circleId)
   return (
     <>
@@ -138,12 +141,31 @@ export function Invite({ circleId }: { circleId: string }) {
       >
         {words.circles.invite}
       </button>
+      {code ? (
+        <Code url={url} />
+      ) : (
+        <button type="button" className="quiet" onClick={() => setCode(true)}>
+          {words.circles.code}
+        </button>
+      )}
       {copied !== null && (
         <p className="aside breakable" role="status">
           {copied ? words.circles.copied : words.circles.copyIt} <span className="link">{url}</span>
         </p>
       )}
     </>
+  )
+}
+
+/** For a phone held next to this one. Drawn here: the link goes nowhere else. */
+function Code({ url }: { url: string }) {
+  const { data, size } = encode(url, { border: 3 })
+  const dark = data.flatMap((row, y) => row.flatMap((on, x) => (on ? [`M${x} ${y}h1v1h-1z`] : [])))
+  return (
+    <svg className="code" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={words.circles.codeAlt} shapeRendering="crispEdges">
+      <rect width={size} height={size} fill="#fff" />
+      <path d={dark.join('')} fill="#000" />
+    </svg>
   )
 }
 

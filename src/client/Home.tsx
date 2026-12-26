@@ -136,6 +136,7 @@ function Nearest({ circle, now, guest, alone, onJoin, onEnter }: NearestProps) {
               ? words.circles.withMe(booked - 1)
               : words.home.coming(booked)}
       </p>
+      {mine === null && !practice && <p className="aside">{words.home.free}</p>}
       {aloneFirst && alone('primary')}
       {mine !== 'left' && (
         <button type="button" className={aloneFirst ? 'button' : 'primary'} onClick={() => (going ? onEnter(id) : onJoin(id))}>

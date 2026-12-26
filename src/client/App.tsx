@@ -10,7 +10,7 @@ import { dropDiary, leaveDiary, useDiaryAccount } from './diary-sync.ts'
 import { DiaryPage, EntryPage } from './DiaryPage.tsx'
 import { Home } from './Home.tsx'
 import { OwnerPage } from './OwnerPage.tsx'
-import { Night } from './Night.tsx'
+import { NextEvening, Night } from './Night.tsx'
 import { Removed, Replaced, RoomView } from './RoomView.tsx'
 import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
@@ -21,6 +21,9 @@ import { useCircles } from './useCircles.ts'
 import { useRoom } from './useRoom.ts'
 import { words } from './words.ts'
 
+/** How long the offer of another evening stays on the screen. */
+const SKIPPED_MS = 10 * 60_000
+
 export function App() {
   const { account, failed } = useAccount()
   const { entries } = useDiary()
@@ -30,8 +33,8 @@ export function App() {
   // A guest keeps only a practice for one. A session saved before there were accounts is dropped too.
   const theirs = saved !== null && saved.accountId !== null && !(account && saved.accountId === account.id)
   const session = account === undefined || theirs ? null : saved
-  /** The night after a circle, until its morning comes, and whose night it is. */
-  const [lastNight, setNight] = useState<{ until: number; practice: boolean; circleId: string; of: string | null } | null>(null)
+  /** The night after a circle, or after a place given up, until its morning comes, and whose night it is. */
+  const [lastNight, setNight] = useState<{ until: number; practice: boolean; skipped?: boolean; circleId: string; of: string | null } | null>(null)
   const me = account?.id ?? null
   const night = lastNight?.of === me ? lastNight : null
   const { place, open, toTab, home, back, hold } = useNav()
@@ -246,8 +249,12 @@ export function App() {
       )
     }
   }
+  const next = account?.name ? (
+    <NextEvening circles={circles} after={session?.circleId ?? night?.circleId ?? null} now={seen.now()} name={account.name} reload={reload} />
+  ) : null
   if (night && !session) {
-    return <Night practice={night.practice} entry={pageOf(night.circleId)} exits={{ onDiary, onHome: () => setNight(null), tabs }} />
+    const { practice, skipped, circleId } = night
+    return <Night practice={practice} skipped={skipped} entry={pageOf(circleId)} exits={{ onDiary, onHome: () => setNight(null), next, tabs }} />
   }
   if (!session) {
     return (
@@ -279,10 +286,12 @@ export function App() {
             enter(null)
             home()
           }}
+          next={next}
           onAll={() => open({ tab, list: true })}
           onCancel={async () => {
             if (!(await cancelBooking(session.key))) return
             void forgetReminders(session.circleId)
+            if (circle?.kind === 'evening') setNight({ until: Date.now() + SKIPPED_MS, practice: false, skipped: true, circleId: session.circleId, of: me })
             enter(null)
           }}
         />

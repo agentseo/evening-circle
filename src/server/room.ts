@@ -29,23 +29,24 @@ export interface People {
   role(accountId: string): Role
   level(accountId: string): Level
   isBlocked(accountId: string): boolean
-  /** Those who stayed for the whole evening, and what they did in it. */
+  /** Those who sat through the silence and said good night when they were ready, and what they did that evening. */
   finished(circleId: string, people: { accountId: string; spoke: boolean; hears: number; heard: number }[]): void
   removed(accountId: string, about: { circleId: string; by: string; name: string }): void
   reported(accountId: string, about: { circleId: string; by: string; name: string; note: string }): void
   /** The circle they have a place in starts soon. */
-  remind(accountIds: string[], about: { circleId: string; minutes: number }): void
+  remind(accountIds: string[], about: { circleId: string; minutes: number; others: number }): void
 }
 
 interface Member {
   booking: BookingRow
   role: Role
   level: Level
-  /** For the tally of a whole evening. */
+  /** For the tally of the evening. */
   spoke: boolean
   hears: number
   answers: number
-  seenInFarewell: boolean
+  /** They were here for the good night, the common one or their own. */
+  stayed: boolean
   /** Whom this person has already reported tonight. */
   reports: Set<string>
   connection: Connection | null
@@ -160,7 +161,7 @@ export class Room {
     const away = [...this.#members.values()].flatMap(({ booking }) =>
       booking.accountId !== null && !booking.lit ? [booking.accountId] : [],
     )
-    if (away.length > 0) this.#people?.remind(away, { circleId: this.id, minutes: before / 60_000 })
+    if (away.length > 0) this.#people?.remind(away, { circleId: this.id, minutes: before / 60_000, others: this.#members.size - 1 })
   }
 
   /** Held from now on whoever cancels. */
@@ -287,17 +288,17 @@ export class Room {
     if (!member?.connection || (from && from !== member.connection)) return
     const now = this.#now()
     member.lastSeen = now
-    // Whoever left earlier still answers from the night screen, but wasn't here for the farewell.
-    if (present(member) && this.phase === 'farewell') member.seenInFarewell = true
+    if (present(member) && this.phase === 'farewell') member.stayed = true
     if (message.type === 'ping') {
       member.connection.send({ type: 'pong', t: message.t, now })
       return
     }
     // Letting go must always work, however busy the connection has been.
     if (message.type === 'releaseMic') return this.#mic?.release(personId)
-    if (message.type === 'marks') return this.#count(member, message.marks)
+    if (message.type === 'marks') return this.phase === 'farewell' ? this.#count(member, message.marks) : undefined
     if (message.type === 'goodnight') {
-      if (message.marks !== undefined) this.#count(member, message.marks)
+      // Their own farewell may come sooner than the common one.
+      if (message.marks !== undefined && (this.phase === 'circle' || this.phase === 'farewell')) this.#count(member, message.marks)
       return this.#goodNight(member)
     }
     if (message.type === 'quiet') return this.#quiet(member, message.personId)
@@ -374,11 +375,11 @@ export class Room {
     return [...this.#members.values()].find((m) => m.booking.accountId === accountId)
   }
 
-  /** Practice counts for nothing, and neither does half an evening. */
+  /** Practice counts for nothing. An evening is as long as each of them needed. */
   #tally(): void {
     if (this.#circle.kind !== 'evening') return
-    const whole = [...this.#members.values()].flatMap(({ booking, seenInFarewell, spoke, hears, answers }) =>
-      booking.accountId !== null && booking.onTime && seenInFarewell
+    const whole = [...this.#members.values()].flatMap(({ booking, stayed, spoke, hears, answers }) =>
+      booking.accountId !== null && booking.onTime && stayed
         ? [{ accountId: booking.accountId, spoke, hears, heard: answers }]
         : [],
     )
@@ -434,7 +435,7 @@ export class Room {
       spoke: false,
       hears: 0,
       answers: 0,
-      seenInFarewell: false,
+      stayed: false,
       reports: new Set(),
       connection: null,
       momentsLeft: LIMITS.momentsPerPerson,
@@ -502,9 +503,7 @@ export class Room {
   #takeMic(member: Member): void {
     const { startsAt, kind } = this.#circle
     const lastCall = startsAt === null || this.#now() >= planFarewell(kind, startsAt)
-    if (!this.#mic || this.phase !== 'circle' || lastCall || !present(member) || !member.booking.onTime) {
-      return this.#refuse(member, 'not-now')
-    }
+    if (!this.#mic || this.phase !== 'circle' || lastCall || !present(member)) return this.#refuse(member, 'not-now')
     // Losing the race needs no message: the screen already shows who took it.
     this.#mic.take(member.booking.personId)
   }
@@ -548,13 +547,15 @@ export class Room {
   }
 
   #count(member: Member, marks: SharedMarks): void {
-    if (this.phase === 'farewell' && present(member)) member.calmer = marks && marks.after > marks.before
+    if (present(member)) member.calmer = marks && marks.after > marks.before
   }
 
   #goodNight(member: Member): void {
     const { booking } = member
     const phase = this.phase
-    if (!booking.lit || booking.out || (phase !== 'circle' && phase !== 'farewell')) return
+    if (!booking.lit || booking.out || phase === 'closed') return
+    // Nobody is held here. Whoever leaves before the circle has simply gone to bed.
+    if (phase === 'circle' || phase === 'farewell') member.stayed = true
     this.#mic?.release(booking.personId)
     this.#store.markOut(booking.personId)
     booking.out = true

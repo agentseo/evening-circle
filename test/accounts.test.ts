@@ -332,7 +332,7 @@ async function evening() {
   return { accounts, hold, level: (id: string) => accounts.level(id) }
 }
 
-test('only a whole evening counts, and only once', async () => {
+test('an evening counts from the silence to one’s own good night, and only once', async () => {
   const { accounts, hold, level } = await evening()
   const { room, enter, at } = hold()
   const [whole, slept, early, removed, late] = ['whole', 'slept', 'early', 'removed', 'late'].map(enter)
@@ -350,9 +350,10 @@ test('only a whole evening counts, and only once', async () => {
   at(20)
   room.end()
   accounts.finished(room.id, [{ accountId: 'whole', spoke: true, hears: 5, heard: 5 }])
-  assert.deepEqual(['whole', 'slept', 'early', 'removed', 'late'].map(level), [1, 1, 0, 0, 0])
+  assert.deepEqual(['whole', 'slept', 'early', 'removed', 'late'].map(level), [1, 1, 1, 0, 0])
   const tally = accounts.db.prepare('SELECT * FROM tallies ORDER BY account_id').all().map((row) => ({ ...row }))
   assert.deepEqual(tally, [
+    { account_id: 'early', circles: 1, spoke: 0, hears: 0, heard: 0 },
     { account_id: 'slept', circles: 1, spoke: 0, hears: 1, heard: 0 },
     { account_id: 'whole', circles: 1, spoke: 0, hears: 0, heard: 1 },
   ])

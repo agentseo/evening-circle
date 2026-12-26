@@ -36,7 +36,8 @@ export class Circles {
     this.#people = people
     this.#daily = daily
     for (const circle of store.openCircles()) this.#open(circle)
-    if (eveningAt !== null) this.#hold(daily ? this.#upcoming(eveningAt) : eveningAt)
+    if (eveningAt !== null && !daily) this.#hold(eveningAt)
+    this.plan()
     this.sweep()
     this.#sweeper = setInterval(() => {
       try {
@@ -141,11 +142,13 @@ export class Circles {
     for (const room of this.#rooms.values()) room.roleChanged(accountId)
   }
 
-  /** Runs every minute. As soon as today's circle has begun, there is a place to be had in tomorrow's. */
+  /** Runs every minute. The next two evenings are always there, so whoever can't come tonight has a place to be had tomorrow. */
   plan(): void {
     if (this.#eveningAt === null || !this.#daily) return
     try {
-      this.#hold(this.#upcoming(this.#eveningAt))
+      const next = this.#upcoming(this.#eveningAt)
+      this.#hold(next)
+      this.#hold(next + DAY)
     } catch (error) {
       console.error('The next evening could not be planned yet:', error)
     }

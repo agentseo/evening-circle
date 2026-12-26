@@ -185,13 +185,15 @@ test('saying good night puts the microphone down', async () => {
   assert.equal(await room.voicePass(ana.id), null)
 })
 
-test('someone who comes after the silence listens', async () => {
+test('someone who comes after the silence may speak like everyone else', async () => {
   const { room, enter } = await setup()
   const cy = enter('Cy')
-  room.handle(cy.id, { type: 'takeMic' })
-  assert.equal(cy.tab.error, 'not-now')
   assert.equal(cy.tab.mic?.status, 'free')
   assert.ok(await room.voicePass(cy.id))
+  room.handle(cy.id, { type: 'takeMic' })
+  await settled()
+  assert.equal(cy.tab.error, null)
+  assert.equal(cy.tab.mic?.holderId, cy.id)
 })
 
 test('the farewell waits for the last speaker, and nobody else starts', async () => {

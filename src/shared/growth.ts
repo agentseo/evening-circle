@@ -3,7 +3,7 @@ import type { Tally } from './account.ts'
 /** 0 nothing yet, 1 spark, 2 candle, 3 lantern, 4 keeper, 5 lighthouse. */
 export type Level = 0 | 1 | 2 | 3 | 4 | 5
 
-/** Whole circles needed for each level, starting with the first. */
+/** Circles needed for each level, starting with the first. */
 export const LEVEL_CIRCLES = [1, 3, 7, 11, 30] as const
 
 export function levelOf(circles: number): Level {

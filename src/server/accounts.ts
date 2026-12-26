@@ -38,7 +38,7 @@ export interface AccountsOptions {
 
 const DAY_S = 24 * 60 * 60
 const CODE_MINUTES = 10
-/** More whole circles than this, and nothing upheld against them: the owner may ask them to host. */
+/** More circles than this, and nothing upheld against them: the owner may ask them to host. */
 const CIRCLES_BEFORE_HOSTING = 10
 
 export const cleanEmail = (raw: string) => raw.trim().toLowerCase()
@@ -217,14 +217,15 @@ export class Accounts implements People {
     )
   }
 
-  remind(accountIds: string[], { circleId, minutes }: { circleId: string; minutes: number }): void {
+  remind(accountIds: string[], { circleId, minutes, others }: { circleId: string; minutes: number; others: number }): void {
     const { mail, publicUrl } = this.#o
     if (!mail) return
     const soon = minutes === 60 ? 'in an hour' : `in ${minutes} minutes`
     const text = [
       `Your circle starts ${soon}.`,
+      others > 0 && (others === 1 ? 'One more person has a place beside you.' : `${others} more people have a place beside you.`),
       publicUrl && `Come in: ${new URL(publicUrl).origin}/#c=${circleId}`,
-      minutes > 15 ? 'If you can’t come, open the circle and press “I can’t come”.' : 'Finish up and come as you are.',
+      minutes > 15 ? 'If you can’t come, open the circle and press “I can’t come”.' : 'Write down where you stopped, and come as you are.',
     ]
     const letters = accountIds.flatMap((id) => {
       const to = this.#account(id).email

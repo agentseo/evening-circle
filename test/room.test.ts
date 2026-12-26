@@ -305,6 +305,20 @@ test('only counts remain of how people felt, and only of those who agreed to the
   assert.deepEqual([totals?.answered, totals?.calmer], [2, 1])
 })
 
+test('nobody is held: one can say good night before the others, and still be counted', () => {
+  const { store, circle, room, at, enter } = setup()
+  const [ana, bo] = [enter('Ana'), enter('Bo')]
+  for (const p of [ana, bo]) room.handle(p.id, { type: 'light' })
+  at(1)
+  room.handle(bo.id, { type: 'goodnight' })
+  assert.equal(ana.tab.last('people')?.people.find((p) => p.id === bo.id)?.out, true)
+  at(5)
+  room.handle(ana.id, { type: 'goodnight', marks: { before: 1, after: 4 } })
+  room.end()
+  const totals = store.totals(circle.id)
+  assert.deepEqual([totals?.out, totals?.answered, totals?.calmer], [2, 1, 1])
+})
+
 test('consent taken back while offline is respected, even after too many messages', () => {
   const { store, circle, room, at, enter } = setup()
   const ana = enter('Ana')

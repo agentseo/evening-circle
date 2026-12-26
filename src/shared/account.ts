@@ -12,7 +12,7 @@ export interface AccountEvent {
   verdict: 'upheld' | 'dismissed' | null
 }
 
-/** Counted over whole evening circles only. Practice doesn't count. */
+/** Counted over evening circles only, from the silence to one's own good night. Practice doesn't count. */
 export interface Tally {
   circles: number
   /** In how many circles they spoke aloud. */
@@ -44,7 +44,7 @@ export interface OwnerAccount {
   blocked: boolean
   circles: number
   readyToHost: boolean
-  /** Everything except whole circles, newest first. */
+  /** Everything except the circles they came to, newest first. */
   events: AccountEvent[]
 }
 

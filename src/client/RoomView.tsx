@@ -29,13 +29,15 @@ type Props = ReturnType<typeof useRoom> & {
   /** After good night: to this evening's page, or to the first screen. */
   onDiary: (entryId: string) => void
   onDone: () => void
+  /** The next evening, on the night screen. */
+  next: ReactNode
   /** Shown until my lamp is lit, and again after good night. */
   tabs: ReactNode
   /** Absent for everyone but the owner. */
   onOwner?: () => void
 }
 
-export function RoomView({ room, online, notice, send, now, session, onCancel, onAll, onDiary, onDone, tabs, onOwner }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, onAll, onDiary, onDone, next, tabs, onOwner }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -49,6 +51,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const talking = mic?.status === 'held'
   const { moment, answered, answer } = useSpokenMoment(room?.moments ?? null, hidden, now, talking)
   const [leaving, setLeaving] = useState(false)
+  /** Going to bed before the others: the same farewell, only sooner. */
+  const [finishing, setFinishing] = useState(false)
   const voice = useVoice({
     session,
     online,
@@ -103,7 +107,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
     if (online && phase === 'farewell' && lit && !out && !leaving && agreed !== undefined)
       send({ type: 'marks', marks: agreed })
   }, [online, phase, lit, out, leaving, agreed, send])
-  useFaceDown(phase === 'farewell' && lit && !out, goodNight)
+  const parting = lit && (phase === 'farewell' || finishing)
+  useFaceDown(parting && !out, goodNight)
 
   const heardAt = notice?.kind === 'heard' ? notice.at : 0
   const freshNotice = notice && Date.now() - notice.at < NOTICE_MS ? notice : null
@@ -119,7 +124,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   }
   if (out || leaving || phase === 'closed') {
     const gone = out || phase === 'closed'
-    return <Night practice={room.circle.kind === 'practice'} entry={entry} exits={gone ? { onDiary, onHome: onDone, tabs } : undefined} />
+    return <Night practice={room.circle.kind === 'practice'} entry={entry} exits={gone ? { onDiary, onHome: onDone, next, tabs } : undefined} />
   }
 
   const marks = boundaries(room.circle)
@@ -133,6 +138,15 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const person = room.people.find((p) => p.id === opened)
   const solo = room.circle.solo
   const hosting = lit && room.me.role !== 'member'
+  const company = room.people.filter((p) => p.lit && !p.out).length
+  const early = (
+    <button type="button" className="quiet" onClick={() => {
+      if (voice.mine) voice.putDown()
+      setFinishing(true)
+    }}>
+      {words.circle.leave}
+    </button>
+  )
 
   return (
     <main className="screen" data-phase={phase}>
@@ -200,6 +214,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 {untilStart === null ? words.gather.waitingPractice : words.gather.waiting(duration(untilStart))}
               </p>
             )}
+            {!solo && <p className="aside">{words.gather.noRush}</p>}
             {kind === 'evening' && phase === 'gather' && <Invite circleId={room.circle.id} />}
             <div className="two">
               {!solo && (
@@ -208,13 +223,13 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 </button>
               )}
               <button type="button" className="quiet" onClick={onCancel}>
-                {words.gather.notNow}
+                {kind === 'evening' ? words.gather.notTonight : words.gather.notNow}
               </button>
             </div>
           </>
         )}
 
-        {phase === 'gather' && lit && untilStart !== null && (
+        {phase === 'gather' && lit && !parting && untilStart !== null && (
           <>
             <h1>{words.gather.lit}</h1>
             <p>{words.gather.waiting(duration(untilStart))}</p>
@@ -226,26 +241,28 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
               />
             )}
             {!diary.kept && <p className="aside">{words.diary.notKept}</p>}
+            {early}
           </>
         )}
 
-        {phase === 'silence' && lit && (
+        {phase === 'silence' && lit && !parting && (
           <>
             {/* A screen reader would announce every breath into the silence. */}
             <h1 aria-hidden="true">
               {breathingFrom !== null && breathAt(breathingFrom, time).rising ? words.silence.in : words.silence.out}
             </h1>
             <p>{words.silence.hint}</p>
+            {early}
           </>
         )}
 
-        {phase === 'circle' && lit && (
+        {phase === 'circle' && lit && !parting && (
           <>
             {holder ? (
               <div className="spoken">
                 <h1>{voice.mine ? words.mic.mine : hidden.has(holder.id) ? words.mic.someone : words.mic.speaking(holder.name)}</h1>
                 {!voice.mine && holder.host && !hidden.has(holder.id) && <span className="badge">{words.person.host}</span>}
-                <p>{!voice.mine ? words.circle.meanwhile : voice.open ? words.mic.open : words.mic.opening}</p>
+                <p>{!voice.mine ? words.circle.meanwhile : voice.open ? (company === 1 ? words.mic.alone : words.mic.open) : words.mic.opening}</p>
                 {voice.mine && voice.level && <Wave level={voice.level} />}
                 {voice.mine && voice.turnsOffIn !== null ? (
                   <>
@@ -275,7 +292,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
             ) : (
               <div className="spoken">
                 <h1>{words.circle.title}</h1>
-                <p>{words.circle.quiet}</p>
+                <p>{company === 1 ? words.circle.alone : company === 2 ? words.circle.two : words.circle.quiet}</p>
               </div>
             )}
             {mic && !solo && (
@@ -284,9 +301,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                   <button type="button" className="primary" onClick={voice.putDown}>
                     {words.mic.putDown}
                   </button>
-                ) : talking ? null : !room.me.onTime ? (
-                  <p className="aside">{words.mic.late}</p>
-                ) : lastCall ? (
+                ) : talking ? null : lastCall ? (
                   <p className="aside">{words.mic.lastCall}</p>
                 ) : mic.status === 'off' ? (
                   <p className="aside">{words.mic.off}</p>
@@ -319,13 +334,11 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 onShare={(id, text) => send({ type: 'moment', id, text })}
               />
             </div>
-            <button type="button" className="quiet" onClick={goodNight}>
-              {words.circle.leave}
-            </button>
+            {early}
           </>
         )}
 
-        {phase === 'farewell' && lit && (
+        {parting && (
           <>
             <h1>{words.farewell.title}</h1>
             {entry && (
@@ -349,6 +362,11 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
             <button type="button" className="primary" onClick={goodNight}>
               {words.farewell.button}
             </button>
+            {phase !== 'farewell' && (
+              <button type="button" className="quiet" onClick={() => setFinishing(false)}>
+                {words.farewell.stay}
+              </button>
+            )}
             {entry && entry.before !== null && entry.after !== null && (
               <label className="check aside">
                 <input

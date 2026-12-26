@@ -25,7 +25,7 @@ export const growthWords = {
   lamp: (level: Level) => LAMPS[level],
   /** How far the next shape is. The lamp has no deadline and never goes back. */
   next: (circles: number, level: Level) =>
-    `${many(circles, 'more whole circle')} and it becomes ${LAMPS[level].replace(/^A/, 'a')}. It will wait for you.`,
+    `${many(circles, 'more circle')} and it becomes ${LAMPS[level].replace(/^A/, 'a')}. It will wait for you.`,
   last: 'Your lamp has grown all the way. Its light is there for whoever comes.',
   numbers: 'So far',
   evenings: (count: number) => (count === 1 ? 'evening in the circle' : 'evenings in the circle'),
@@ -36,7 +36,7 @@ export const growthWords = {
   reached: 'Reached',
   notYet: 'Not yet',
   achievements: {
-    'first-circle': { title: 'First light', need: 'Stay through one whole circle.' },
+    'first-circle': { title: 'First light', need: 'Sit in a circle for one evening.' },
     'first-voice': { title: 'Your voice', need: 'Say something aloud in a circle.' },
     'first-hear': { title: 'A good listener', need: 'Tell someone “I hear you”.' },
     'hour-of-silence': { title: 'An hour of silence', need: 'Thirty circles, two quiet minutes each.' },
