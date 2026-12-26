@@ -1,8 +1,9 @@
 export interface Session {
   circleId: string
   key: string
+  /** Whose place this is. Null for a practice for one, which anyone may continue. */
+  accountId: string | null
 }
-
 /** Private windows can refuse storage. The circle still works, it just can't survive a reload. */
 export function slot<T>(name: string) {
   return {

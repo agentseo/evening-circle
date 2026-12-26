@@ -22,10 +22,10 @@ export interface RoomState {
   mic: MicState | null
 }
 
-export type RoomEnd = 'unknown' | 'over' | 'replaced'
+export type RoomEnd = 'unknown' | 'over' | 'replaced' | 'removed'
 
 interface Notice {
-  kind: 'error' | 'heard'
+  kind: 'error' | 'heard' | 'reported'
   code?: RoomError
   at: number
 }
@@ -57,8 +57,9 @@ function reduce(model: Model, action: Action): Model {
       return { ...model, notice: { kind: 'error', code: action.code, at: Date.now() } }
     case 'heard':
       return { ...model, notice: { kind: 'heard', at: Date.now() } }
-    case 'pong':
     case 'reported':
+      return { ...model, notice: { kind: 'reported', at: Date.now() } }
+    case 'pong':
       return model
   }
   const { room } = model
@@ -83,6 +84,7 @@ const ENDS: Record<number, RoomEnd | undefined> = {
   [CLOSE.unknownKey]: 'unknown',
   [CLOSE.circleOver]: 'over',
   [CLOSE.replaced]: 'replaced',
+  [CLOSE.removed]: 'removed',
 }
 
 const PING_MS = 5_000

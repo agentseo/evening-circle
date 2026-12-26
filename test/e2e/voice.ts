@@ -12,6 +12,7 @@ import { createApp } from '../../src/server/app.ts'
 import { Store } from '../../src/server/store.ts'
 import { LiveKitVoice } from '../../src/server/voice.ts'
 import { DURATIONS } from '../../src/shared/phase.ts'
+import { addressOf, join, openAccounts } from './people.ts'
 
 const SHOTS = 'test-artifacts'
 const LIVEKIT = 'http://127.0.0.1:7880'
@@ -58,6 +59,7 @@ for (let i = 0; ; i++) {
 }
 const app = await createApp({
   store: new Store(':memory:'),
+  accounts: await openAccounts(),
   eveningAt: null,
   voice: new LiveKitVoice('ws://127.0.0.1:7880', 'devkey', 'secret'),
 })
@@ -95,7 +97,7 @@ async function person(name: string, index: number): Promise<Page> {
   const page = await context.newPage()
   page.on('pageerror', (error) => problems.push(`${name}: ${error.message}`))
   await page.goto(url)
-  await page.getByRole('button', { name: 'Join the circle' }).click()
+  await join(page, addressOf(name))
   await page.getByLabel('Your name').fill(name)
   await page.getByLabel('I am 18 or older').check()
   await page.getByRole('button', { name: 'I agree, count me in' }).click()

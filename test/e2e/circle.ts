@@ -8,11 +8,12 @@ import type { AddressInfo } from 'node:net'
 import { type BrowserContextOptions, type Page, chromium, devices } from 'playwright'
 import { createApp } from '../../src/server/app.ts'
 import { Store } from '../../src/server/store.ts'
+import { addressOf, join, openAccounts } from './people.ts'
 
 const SHOTS = 'test-artifacts'
 mkdirSync(SHOTS, { recursive: true })
 
-const app = await createApp({ store: new Store(':memory:'), eveningAt: null })
+const app = await createApp({ store: new Store(':memory:'), accounts: await openAccounts(), eveningAt: null })
 await app.listen({ host: '127.0.0.1', port: 0 })
 const url = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}/`
 // CHROMIUM lets a run reuse a browser that is already on the machine.
@@ -46,7 +47,7 @@ const says = (page: Page, text: string | RegExp, timeout = 5_000) =>
   page.getByText(text).first().waitFor({ state: 'visible', timeout })
 
 async function comeIn({ name, page }: Someone) {
-  await page.getByRole('button', { name: 'Join the circle' }).click()
+  await join(page, addressOf(name))
   const agree = page.getByRole('button', { name: 'I agree, count me in' })
   assert.ok(await agree.isDisabled(), 'agreeing needs a name and an age')
   await page.getByLabel('Your name').fill(name)
@@ -78,7 +79,7 @@ try {
   const mika = await person('Mika', { viewport: { width: 1280, height: 800 } })
 
   await shot(ana, '1-home')
-  await ana.page.getByRole('button', { name: 'Join the circle' }).click()
+  await join(ana.page, addressOf('Ana'))
   await ana.page.screenshot({ path: `${SHOTS}/2-agreement-ana.png`, fullPage: true })
   await ana.page.getByRole('button', { name: 'Back' }).click()
   await comeIn(ana)

@@ -1,12 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { breathAt } from '../shared/breath.ts'
 import { type Phase, boundaries, phaseAt, planFarewell } from '../shared/phase.ts'
-import { LIMITS, type Moment, type SharedMarks } from '../shared/protocol.ts'
+import { type ClientMessage, LIMITS, type Moment, type Person, type SharedMarks } from '../shared/protocol.ts'
 import { askForMotion, isTouch, newId, ring, unlockSound, useFaceDown, useSoundOn, useVisibleArea, useWakeLock } from './device.ts'
 import { type Entry, entryId, keepCircle, updateEntry, useDiary } from './diary.ts'
 import { Field } from './Field.tsx'
 import { HoldToLight } from './HoldToLight.tsx'
 import { Marks } from './Marks.tsx'
+import { isApp, keepAwake, remindBefore } from './native.ts'
 import type { Session } from './storage.ts'
 import type { useRoom } from './useRoom.ts'
 import { useVoice } from './useVoice.ts'
@@ -16,9 +17,16 @@ const WRAP_UP_MS = 15 * 60_000
 const NOTICE_MS = 4_000
 const CLOSING_MS = 2 * 60_000
 
-type Props = ReturnType<typeof useRoom> & { session: Session; onCancel: () => void; onRead: () => void }
+type Props = ReturnType<typeof useRoom> & {
+  session: Session
+  onCancel: () => void
+  onRead: () => void
+  /** Absent for a guest, and for everyone but the owner. */
+  onYou?: () => void
+  onOwner?: () => void
+}
 
-export function RoomView({ room, online, notice, send, now, session, onCancel, onRead }: Props) {
+export function RoomView({ room, online, notice, send, now, session, onCancel, onRead, onYou, onOwner }: Props) {
   const time = useClock(now)
   const phase = room ? phaseAt(room.circle, time) : null
   const me = room?.people.find((p) => p.id === room.me.id)
@@ -45,6 +53,12 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
 
   useVisibleArea()
   useWakeLock(lit && !out)
+  const staying = lit && !out && !leaving && phase !== 'closed'
+  useEffect(() => {
+    if (!staying) return
+    void keepAwake(true)
+    return () => void keepAwake(false)
+  }, [staying])
   useBells(phase, lit && !out)
 
   // Asked for once, a lamp is lit as soon as there is a connection to light it over.
@@ -97,6 +111,8 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
   const lastCall = startsAt !== null && time >= planFarewell(kind, startsAt)
   const untilFarewell = farewellAt === null ? null : farewellAt - time
   const person = room.people.find((p) => p.id === opened)
+  const solo = room.circle.solo
+  const hosting = lit && room.me.role !== 'member'
 
   return (
     <main className="screen" data-phase={phase}>
@@ -133,18 +149,36 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 ? words.booked.wrapUp(duration(untilStart))
                 : words.booked.startsIn(duration(untilStart))}
             </p>
-            <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
-              {words.booked.calendar}
-            </a>
-            <p className="aside">{words.booked.calendarHint}</p>
+            {isApp() && startsAt !== null ? (
+              <Reminder startsAt={startsAt} />
+            ) : (
+              <>
+                <a className="button" href={`/api/circles/${room.circle.id}/calendar.ics`}>
+                  {words.booked.calendar}
+                </a>
+                <p className="aside">{words.booked.calendarHint}</p>
+              </>
+            )}
             <button type="button" className="quiet" onClick={onCancel}>
               {words.booked.cancel}
             </button>
-            {diary.entries.length > 0 && (
-              <button type="button" className="quiet" onClick={onRead}>
-                {words.diary.open}
-              </button>
-            )}
+            <div className="links">
+              {diary.entries.length > 0 && (
+                <button type="button" className="quiet" onClick={onRead}>
+                  {words.diary.open}
+                </button>
+              )}
+              {onYou && (
+                <button type="button" className="quiet" onClick={onYou}>
+                  {words.home.you}
+                </button>
+              )}
+              {onOwner && (
+                <button type="button" className="quiet" onClick={onOwner}>
+                  {words.home.owner}
+                </button>
+              )}
+            </div>
           </>
         )}
 
@@ -190,6 +224,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
             {holder ? (
               <div className="spoken">
                 <h1>{voice.mine ? words.mic.mine : words.mic.speaking(holder.name)}</h1>
+                {!voice.mine && holder.host && <span className="badge">{words.person.host}</span>}
                 <p>{!voice.mine ? words.circle.meanwhile : voice.open ? words.mic.open : words.mic.opening}</p>
                 {voice.mine && voice.turnsOffIn !== null ? (
                   <>
@@ -210,6 +245,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 moment={speaking}
                 name={speaking.personId === me.id ? words.person.you : nameOf(room.people, speaking.personId)}
                 mine={speaking.personId === me.id}
+                host={room.people.some((p) => p.id === speaking.personId && p.host)}
                 answered={answered}
                 onHear={() => {
                   if (send({ type: 'heard', momentId: speaking.id })) answer()
@@ -221,7 +257,7 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
                 <p>{words.circle.quiet}</p>
               </div>
             )}
-            {mic && (
+            {mic && !solo && (
               <div className="mic">
                 {voice.mine ? (
                   <button type="button" className="primary" onClick={voice.putDown}>
@@ -308,43 +344,176 @@ export function RoomView({ room, online, notice, send, now, session, onCancel, o
 
         {freshNotice && (
           <p className="notice" role="status" data-kind={freshNotice.kind}>
-            {freshNotice.code ? words.errors[freshNotice.code] : words.circle.heardMine}
+            {freshNotice.code
+              ? words.errors[freshNotice.code]
+              : freshNotice.kind === 'reported'
+                ? words.person.reported
+                : words.circle.heardMine}
           </p>
         )}
       </section>
 
       {person && (
-        <div className="sheet" role="dialog" aria-label={person.name}>
-          <h2>{person.id === me.id ? words.person.you : person.name}</h2>
-          <PersonMoments moments={room.moments.filter((m) => m.personId === person.id)} />
-          {person.id !== me.id && (
-            <button
-              type="button"
-              className="quiet"
-              onClick={() => {
-                setHidden(new Set([...hidden, person.id]))
-                setOpened(null)
-              }}
-            >
-              {words.person.hide}
-            </button>
-          )}
-          <button type="button" className="button" onClick={() => setOpened(null)}>
-            {words.person.close}
-          </button>
-        </div>
+        <PersonSheet
+          key={person.id}
+          person={person}
+          mine={person.id === me.id}
+          moments={room.moments.filter((m) => m.personId === person.id)}
+          online={online}
+          canReport={!solo && lit && person.lit && !person.out}
+          // The owner may act on anyone; a host, only on those who don't host.
+          canRemove={hosting && (room.me.role === 'owner' || !person.host)}
+          speaking={mic?.status === 'held' && mic.holderId === person.id}
+          send={send}
+          onHide={() => {
+            setHidden(new Set([...hidden, person.id]))
+            setOpened(null)
+          }}
+          onClose={() => setOpened(null)}
+        />
       )}
     </main>
   )
 }
 
-function Spoken(props: { moment: Moment; name: string; mine: boolean; answered: boolean; onHear: () => void }) {
-  const { moment, name, mine, answered, onHear } = props
+interface SheetProps {
+  person: Person
+  mine: boolean
+  moments: Moment[]
+  online: boolean
+  canReport: boolean
+  canRemove: boolean
+  speaking: boolean
+  send: (message: ClientMessage) => boolean
+  onHide: () => void
+  onClose: () => void
+}
+
+function PersonSheet(props: SheetProps) {
+  const { person, mine, moments, online, canReport, canRemove, speaking, send, onHide, onClose } = props
+  const [step, setStep] = useState<'look' | 'report' | 'remove'>('look')
+  const [note, setNote] = useState('')
+  const name = mine ? words.person.you : person.name
+
+  const report = (event: FormEvent) => {
+    event.preventDefault()
+    if (send({ type: 'report', personId: person.id, note: note.trim() })) onHide()
+  }
+
+  return (
+    <div className="sheet" role="dialog" aria-label={person.name}>
+      <h2>
+        {name}
+        {person.host && <span className="badge">{words.person.host}</span>}
+      </h2>
+      {step === 'look' && (
+        <>
+          <PersonMoments moments={moments} />
+          {canRemove && !mine && speaking && (
+            <button
+              type="button"
+              className="button"
+              disabled={!online}
+              onClick={() => {
+                if (send({ type: 'quiet', personId: person.id })) onClose()
+              }}
+            >
+              {words.person.mute}
+            </button>
+          )}
+          {canRemove && !mine && (
+            <button type="button" className="button danger" onClick={() => setStep('remove')}>
+              {words.person.remove}
+            </button>
+          )}
+          {!mine && (
+            <button type="button" className="quiet" onClick={onHide}>
+              {words.person.hide}
+            </button>
+          )}
+          {canReport && !mine && (
+            <button type="button" className="quiet" onClick={() => setStep('report')}>
+              {words.person.report}
+            </button>
+          )}
+          <button type="button" className="button" onClick={onClose}>
+            {words.person.close}
+          </button>
+        </>
+      )}
+      {step === 'report' && (
+        <form className="composer" onSubmit={report}>
+          <p>{words.person.reportHint}</p>
+          <label className="text-field">
+            {words.person.reportNote}
+            <textarea value={note} rows={3} maxLength={LIMITS.report} onChange={(event) => setNote(event.target.value)} />
+          </label>
+          <div>
+            <button type="button" className="quiet" onClick={() => setStep('look')}>
+              {words.person.back}
+            </button>
+            <button type="submit" className="button" disabled={!online}>
+              {words.person.reportSend}
+            </button>
+          </div>
+        </form>
+      )}
+      {step === 'remove' && (
+        <>
+          <p>{words.person.removeSure(person.name)}</p>
+          <button
+            type="button"
+            className="button danger"
+            disabled={!online}
+            onClick={() => {
+              if (send({ type: 'remove', personId: person.id })) onClose()
+            }}
+          >
+            {words.person.removeYes}
+          </button>
+          <button type="button" className="button" onClick={() => setStep('look')}>
+            {words.person.back}
+          </button>
+        </>
+      )}
+    </div>
+  )
+}
+
+function Reminder({ startsAt }: { startsAt: number }) {
+  const [set, setSet] = useState<boolean | null>(null)
+  return (
+    <>
+      <button type="button" className="button" onClick={async () => setSet(await remindBefore(startsAt))}>
+        {words.booked.remind}
+      </button>
+      {set !== null && (
+        <p className="aside" role="status">
+          {set ? words.booked.reminderSet : words.booked.reminderRefused}
+        </p>
+      )}
+    </>
+  )
+}
+
+interface SpokenProps {
+  moment: Moment
+  name: string
+  mine: boolean
+  host: boolean
+  answered: boolean
+  onHear: () => void
+}
+
+function Spoken({ moment, name, mine, host, answered, onHear }: SpokenProps) {
   return (
     <figure className="spoken">
       <blockquote data-long={moment.text.length > 90}>{moment.text}</blockquote>
       <figcaption>
-        {name}
+        <span>
+          {name}
+          {host && <span className="badge">{words.person.host}</span>}
+        </span>
         {!mine && (
           <button type="button" className="hear" disabled={answered} onClick={onHear}>
             {answered ? words.circle.heardSent : words.circle.hear}
@@ -427,6 +596,16 @@ export function Night() {
   return (
     <main className="night">
       <p>{words.night}</p>
+    </main>
+  )
+}
+
+export function Removed() {
+  return (
+    <main className="screen">
+      <section className="panel">
+        <h1>{words.removed}</h1>
+      </section>
     </main>
   )
 }
@@ -517,7 +696,13 @@ function useSpokenMoment(
     return () => clearTimeout(timer)
   }, [paused, current, advance])
 
-  const visible = current && !hidden.has(current.personId) ? current : null
+  // What has been taken out of the circle leaves the screen at once, not when its turn ends.
+  const withdrawn = current !== null && !(moments ?? []).some((m) => m.id === current.id)
+  useEffect(() => {
+    if (withdrawn) setCurrent(null)
+  }, [withdrawn])
+
+  const visible = current && !withdrawn && !hidden.has(current.personId) ? current : null
   return { moment: visible, answered, answer: () => setAnswered(true) }
 }
 

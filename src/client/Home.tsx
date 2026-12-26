@@ -1,10 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useState } from 'react'
 import { phaseAt } from '../shared/phase.ts'
 import { type CircleInfo, LIMITS } from '../shared/protocol.ts'
-import { type BookingError, book, nextCircle } from './api.ts'
+import { loadAccount, useAccount } from './account.ts'
+import { type BookingError, book, nextCircle, practice as practiceAlone } from './api.ts'
+import { ClaimDiary } from './ClaimDiary.tsx'
 import { type Entry, lastNight, useDiary } from './diary.ts'
 import { Morning } from './DiaryPage.tsx'
 import { Field } from './Field.tsx'
+import { SignIn } from './SignIn.tsx'
 import type { Session } from './storage.ts'
 import { words } from './words.ts'
 
@@ -12,7 +15,15 @@ const NOBODY = new Set<string>()
 /** One lamp is always lit here: the light left on for whoever comes. */
 const WELCOME = { id: 'welcome', name: '', lit: true, out: false, online: true, host: false, level: 0 } as const
 
-export function Home({ onBooked, onRead }: { onBooked: (session: Session) => void; onRead: () => void }) {
+interface HomeProps {
+  onBooked: (session: Session) => void
+  onRead: () => void
+  onYou: () => void
+  onOwner: () => void
+}
+
+export function Home({ onBooked, onRead, onYou, onOwner }: HomeProps) {
+  const { account, canSignIn } = useAccount()
   const { entries } = useDiary()
   const last = lastNight(entries, Date.now())
   const diary = entries.length > 0 && (
@@ -22,7 +33,9 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
   )
   const [circle, setCircle] = useState<CircleInfo | null | 'loading' | 'offline'>('loading')
   const [skew, setSkew] = useState(0)
-  const [agreeing, setAgreeing] = useState(false)
+  /** Where the person is heading: the shared circle, a practice for one, or only to sign in. */
+  const [heading, setHeading] = useState<'circle' | 'solo' | 'sign-in' | null>(null)
+  const back = () => setHeading(null)
 
   const load = useCallback(async () => {
     try {
@@ -39,7 +52,48 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
     return () => clearInterval(timer)
   }, [load])
 
+  if (!account && (heading === 'circle' || heading === 'sign-in')) {
+    return <SignIn canSignIn={canSignIn} onBack={back} />
+  }
+  if (heading === 'solo') {
+    return (
+      <Agreement
+        solo
+        signedIn={!!account}
+        claim={async (name) => {
+          const result = await practiceAlone(name)
+          if ('error' in result) return result.error
+          onBooked({ ...result, accountId: null })
+          return null
+        }}
+        onBack={back}
+      />
+    )
+  }
+
   if (circle === 'loading') return <main className="screen" />
+
+  const links = (
+    <div className="links">
+      {diary}
+      {account && (
+        <button type="button" className="quiet" onClick={onYou}>
+          {words.home.you}
+        </button>
+      )}
+      {account?.role === 'owner' && (
+        <button type="button" className="quiet" onClick={onOwner}>
+          {words.home.owner}
+        </button>
+      )}
+    </div>
+  )
+  const claimed = account && <ClaimDiary accountId={account.id} />
+  const alone = (className: string) => (
+    <button type="button" className={className} onClick={() => setHeading('solo')}>
+      {words.home.alone}
+    </button>
+  )
 
   if (circle === 'offline' || circle === null) {
     const offline = circle === 'offline'
@@ -53,16 +107,39 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
               {words.home.retry}
             </button>
           ) : (
-            <p>{words.home.noneHint}</p>
+            <>
+              <p>{words.home.noneHint}</p>
+              {alone('primary')}
+              {!account && (
+                <button type="button" className="button" onClick={() => setHeading('sign-in')}>
+                  {words.home.signIn}
+                </button>
+              )}
+            </>
           )}
           {last && <LastNight entry={last} />}
-          {diary}
+          {claimed}
+          {links}
         </section>
       </main>
     )
   }
 
-  if (agreeing) return <Agreement circleId={circle.id} onBack={() => setAgreeing(false)} onBooked={onBooked} />
+  if (heading === 'circle' && account) {
+    return (
+      <Agreement
+        signedIn
+        claim={async (name) => {
+          const result = await book(circle.id, name)
+          if ('key' in result) onBooked({ circleId: circle.id, key: result.key, accountId: account.id })
+          // The session ran out: asking again who this is brings the sign-in screen back.
+          else if (result.error === 'sign-in') await loadAccount()
+          return 'error' in result ? result.error : null
+        }}
+        onBack={back}
+      />
+    )
+  }
 
   const phase = phaseAt(circle, Date.now() + skew)
   const begun = phase === 'silence' || phase === 'circle'
@@ -77,6 +154,13 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
     host: false,
     level: 0 as const,
   }))
+  // With no evening planned, a guest has only the practice for one to go straight into.
+  const aloneFirst = practice && !account
+  const join = (
+    <button type="button" className={aloneFirst ? 'button' : 'primary'} onClick={() => setHeading('circle')}>
+      {words.home.join}
+    </button>
+  )
 
   return (
     <main className="screen">
@@ -86,10 +170,19 @@ export function Home({ onBooked, onRead }: { onBooked: (session: Session) => voi
         <h1>{practice || circle.startsAt === null ? words.home.practice : when(circle.startsAt)}</h1>
         <p>{practice ? words.home.practiceInvitation : words.home.invitation}</p>
         <p className="aside">{begun ? words.home.begun : words.home.coming(circle.booked)}</p>
-        <button type="button" className="primary" onClick={() => setAgreeing(true)}>
-          {words.home.join}
-        </button>
-        {diary}
+        {aloneFirst ? (
+          <>
+            {alone('primary')}
+            {join}
+          </>
+        ) : (
+          <>
+            {join}
+            {alone('quiet')}
+          </>
+        )}
+        {claimed}
+        {links}
       </section>
     </main>
   )
@@ -112,12 +205,14 @@ function LastNight({ entry }: { entry: Entry }) {
 }
 
 interface AgreementProps {
-  circleId: string
+  solo?: boolean
+  signedIn: boolean
+  /** Takes a place. Null when it worked. */
+  claim: (name: string) => Promise<BookingError | null>
   onBack: () => void
-  onBooked: (session: Session) => void
 }
 
-function Agreement({ circleId, onBack, onBooked }: AgreementProps) {
+function Agreement({ solo = false, signedIn, claim, onBack }: AgreementProps) {
   const [name, setName] = useState('')
   const [adult, setAdult] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -126,10 +221,8 @@ function Agreement({ circleId, onBack, onBooked }: AgreementProps) {
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
-    const result = await book(circleId, name.trim())
+    setError(await claim(name.trim()))
     setBusy(false)
-    if ('key' in result) onBooked({ circleId, key: result.key })
-    else setError(result.error)
   }
 
   return (
@@ -155,7 +248,10 @@ function Agreement({ circleId, onBack, onBooked }: AgreementProps) {
           <input type="checkbox" checked={adult} onChange={(event) => setAdult(event.target.checked)} required />
           {words.agreement.adult}
         </label>
-        <p className="aside">{words.agreement.note}</p>
+        <p className="aside">
+          {solo ? words.agreement.soloNote : words.agreement.note}{' '}
+          {signedIn ? words.agreement.diaryAccount : words.agreement.diaryGuest}
+        </p>
         {error && (
           <p className="error" role="alert">
             {words.agreement.errors[error]}

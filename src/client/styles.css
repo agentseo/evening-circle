@@ -168,6 +168,22 @@ textarea { resize: none; display: block; }
 .night p { font-size: 1.5rem; color: #6f7a77; animation: fade 20s 4s forwards; }
 @keyframes fade { to { color: #2a2f2e; } }
 
+/* Accounts, people and their records. */
+.links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .5rem; }
+.badge {
+  display: inline-block; margin-left: .5rem; padding: 0 .55rem; border: 1px solid var(--line); border-radius: 999px;
+  color: var(--soft); font-size: .85rem; font-weight: 400; line-height: 1.4; vertical-align: middle;
+}
+.sheet h2, .sheet p, .breakable, .who, .note { overflow-wrap: anywhere; }
+.sheet .composer .text-field textarea { background: var(--deep); }
+.page section { display: grid; gap: .5rem; }
+.history { list-style: none; display: grid; gap: .4rem; }
+.row { display: flex; flex-wrap: wrap; gap: .7rem; }
+.row .sure { width: 100%; justify-content: flex-start; }
+.entry details { width: 100%; }
+.entry summary { min-height: 44px; display: flex; align-items: center; color: var(--soft); cursor: pointer; }
+.entry h3.who { font-size: 1.15rem; color: var(--text); }
+
 /* The keyboard is open: the water gives way to the words. */
 [data-tight] .field { min-height: 0; flex-basis: 0; overflow: hidden; }
 [data-tight] .panel { min-height: 0; max-height: 100%; gap: .4rem; padding-block: .5rem; }
