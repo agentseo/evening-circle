@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { ACCOUNT_HEADER, type MeResponse, type MyAccount, type OwnerView, type ReminderChoice } from '../shared/account.ts'
+import { openInBrowser } from './native.ts'
 
 interface State {
   /** Undefined: not known yet, which is not the same as a guest (null). */
@@ -78,7 +79,11 @@ export async function sendCode(email: string): Promise<SignInError | null> {
 
 export async function signIn(email: string, code: string): Promise<SignInError | null> {
   const response = await call('/api/auth/sign-in/email-otp', 'POST', { email, otp: code })
-  if (response?.ok) return (await loadAccount()) ? null : 'network'
+  if (response?.ok) {
+    // A visit to Google still open in the browser must not change who this is.
+    takeSecret()
+    return (await loadAccount()) ? null : 'network'
+  }
   if (response?.status === 400) return 'code'
   // Three wrong tries use a code up.
   if (response?.status === 403) return 'spent'
@@ -95,6 +100,47 @@ export async function goToGoogle(onLeave?: () => void): Promise<SignInError | nu
   onLeave?.()
   location.assign(url)
   return null
+}
+
+const SECRET = 'circle.google'
+const SECRET_MS = 15 * 60_000
+const base64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+
+/** What this app began its visit to Google with. It works once. */
+function takeSecret(): string | null {
+  try {
+    const { secret, at } = JSON.parse(localStorage.getItem(SECRET) ?? '{}') as { secret?: string; at?: number }
+    localStorage.removeItem(SECRET)
+    return secret && at && Date.now() - at < SECRET_MS ? secret : null
+  } catch {
+    return null
+  }
+}
+
+/** From the Android app: Google opens in the phone's browser, and a link brings the person back. See src/server/app-door.ts. */
+export async function goToGoogleFromApp(): Promise<SignInError | null> {
+  try {
+    const secret = base64url(crypto.getRandomValues(new Uint8Array(32)))
+    const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret))))
+    // Android may drop the app while the browser is open, so it is kept on the phone.
+    localStorage.setItem(SECRET, JSON.stringify({ secret, at: Date.now() }))
+    return (await openInBrowser(`${location.origin}/api/auth/google/app?challenge=${challenge}`)) ? null : 'google'
+  } catch {
+    return 'google'
+  }
+}
+
+/** The link has come back. Null when it is not for us, or all went well. */
+export async function backFromGoogle(link: URL): Promise<SignInError | null> {
+  if (!link.href.startsWith('ru.agentseo.circle://signin?')) return null
+  const secret = takeSecret()
+  // An old link, or somebody else's.
+  if (!secret) return null
+  const code = link.searchParams.get('code')
+  if (!code) return link.searchParams.get('error') === 'slow-down' ? 'slow-down' : 'google'
+  const response = await call('/api/auth/google/app', 'POST', { code, secret })
+  if (response?.ok) return (await loadAccount()) ? null : 'network'
+  return response ? (response.status === 429 ? 'slow-down' : 'google') : 'network'
 }
 
 export async function setReminders(change: Partial<ReminderChoice>): Promise<boolean> {

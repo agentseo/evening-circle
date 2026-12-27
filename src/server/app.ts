@@ -7,6 +7,7 @@ import { type WebSocket, WebSocketServer } from 'ws'
 import { CLOSE, type ClientMessage, LIMITS, MARKS, type Mark, type ServerMessage, type SharedMarks, cleanName, hasLink } from '../shared/protocol.ts'
 import { ACCOUNT_HEADER, type ApiError, type MeResponse, type ReminderChoice } from '../shared/account.ts'
 import { type Account, type Accounts, cleanEmail } from './accounts.ts'
+import { AppDoor, CHALLENGE, backToApp, challengeIn, markOf } from './app-door.ts'
 import { Circles, calendarEvent } from './circles.ts'
 import { Diaries, diaryRoutes } from './diaries.ts'
 import type { BookingRow, Store } from './store.ts'
@@ -156,16 +157,77 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
         if (!allowTry(request.ip)) return refuse(reply, 429, 'slow-down')
         return pass(reply, await accounts.goToGoogle(originOf(request)))
       })
+      const ourAddress = (request: FastifyRequest) => publicUrl ?? originOf(request)
+      /** A session leaves by its cookies. */
+      const door = new AppDoor((cookies) => {
+        const cookie = cookies.map((c) => c.split(';')[0]).join('; ')
+        accounts.signOut(cookie, publicUrl ?? 'http://localhost').catch((error) => app.log.error(error))
+      })
+      const toApp = (reply: FastifyReply, result: Parameters<typeof backToApp>[0]) =>
+        reply
+          .header('cache-control', 'no-store')
+          .header('referrer-policy', 'no-referrer')
+          .header('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+          .type('text/html')
+          .send(backToApp(result))
+
+      /** The app opens this in the phone's browser. */
+      app.get<{ Querystring: { challenge: string } }>(
+        '/api/auth/google/app',
+        {
+          schema: {
+            querystring: { type: 'object', required: ['challenge'], properties: { challenge: { type: 'string', pattern: CHALLENGE } } },
+          },
+        },
+        async (request, reply) => {
+          if (!allowTry(request.ip)) return toApp(reply, { error: 'slow-down' })
+          const answer = await accounts.goToGoogle(originOf(request))
+          const { url } = (await answer.json().catch(() => ({}))) as { url?: string }
+          const state = url && new URL(url).searchParams.get('state')
+          if (!answer.ok || !url || !state) return toApp(reply, { error: 'google' })
+          for (const cookie of answer.headers.getSetCookie()) reply.header('set-cookie', cookie)
+          reply.header('set-cookie', markOf(state, request.query.challenge, ourAddress(request).startsWith('https:')))
+          return reply.header('cache-control', 'no-store').redirect(url)
+        },
+      )
       app.get('/api/auth/callback/google', async (request, reply) => {
-        if (!allowTry(request.ip)) return reply.redirect('/?error=slow-down')
-        const query = new URL(request.url, 'http://any').search
-        const answer = await accounts.fromGoogle(query, request.headers.cookie ?? '', originOf(request))
+        const { search, searchParams } = new URL(request.url, 'http://any')
+        const cookies = request.headers.cookie ?? ''
+        const challenge = challengeIn(cookies, searchParams.get('state'))
+        if (!allowTry(request.ip)) return challenge ? toApp(reply, { error: 'slow-down' }) : reply.redirect('/?error=slow-down')
+        const answer = await accounts.fromGoogle(search, cookies, originOf(request))
         const to = answer.headers.get('location')
         // Only ever back to our first page, whatever the library says.
         const failed = !to || new URL(to, 'http://any').searchParams.has('error')
-        for (const cookie of answer.headers.getSetCookie()) reply.header('set-cookie', cookie)
+        const given = answer.headers.getSetCookie()
+        if (challenge) {
+          // The browser was only a way through: the session is for the app, and nobody stays signed in here.
+          const session = given.filter((c) => /session_(token|data)=[^;]/.test(c))
+          for (const cookie of given) if (!session.includes(cookie)) reply.header('set-cookie', cookie)
+          return toApp(reply, failed || session.length === 0 ? { error: 'google' } : { code: door.leave(challenge, session) })
+        }
+        for (const cookie of given) reply.header('set-cookie', cookie)
         return reply.redirect(failed ? '/?error=google' : '/')
       })
+      app.post<{ Body: { code: string; secret: string } }>(
+        '/api/auth/google/app',
+        {
+          schema: {
+            body: {
+              type: 'object',
+              required: ['code', 'secret'],
+              properties: { code: { type: 'string', maxLength: 100 }, secret: { type: 'string', maxLength: 100 } },
+            },
+          },
+        },
+        async (request, reply) => {
+          if (!allowTry(request.ip)) return refuse(reply, 429, 'slow-down')
+          const cookies = door.collect(request.body.code, request.body.secret)
+          if (!cookies) return refuse(reply, 401, 'sign-in')
+          for (const cookie of cookies) reply.header('set-cookie', cookie)
+          return reply.code(204).send()
+        },
+      )
     }
 
     app.post('/api/auth/sign-out', async (request, reply) => {

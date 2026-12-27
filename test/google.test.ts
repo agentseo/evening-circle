@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { createApp } from '../src/server/app.ts'
@@ -85,9 +86,80 @@ test('an address Google has not confirmed, or a foreign answer, lets nobody in',
   assert.deepEqual([forged.location, await s.me(forged.cookie)], ['/?error=google', null])
 })
 
+const secret = 'only this app knows it'
+const challenge = createHash('sha256').update(secret).digest('base64url')
+/** The app sends somebody through the phone's browser. Returns that browser's last page and all its cookies. */
+async function fromApp(base: string, { state = (s: string) => s, answer = 'code=abc' } = {}) {
+  const start = await fetch(`${base}/api/auth/google/app?challenge=${challenge}`, { redirect: 'manual' })
+  assert.equal(start.status, 302)
+  const url = new URL(start.headers.get('location') ?? '')
+  assert.equal(url.host, 'accounts.google.com')
+  const browser = start.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  const back = await fetch(`${base}/api/auth/callback/google?${answer}&state=${state(url.searchParams.get('state') ?? '')}`, { headers: { cookie: browser }, redirect: 'manual' })
+  const page = await back.text()
+  return { back, page, browser, code: /intent:\/\/signin\?code=([\w-]+)#Intent;scheme=ru\.agentseo\.circle;package=ru\.agentseo\.circle;end/.exec(page)?.[1] ?? '' }
+}
+
+test('the app comes in through the browser, and the browser itself stays signed out', async () => {
+  const s = await serve()
+  const byCode = await s.me(await signIn(s.base, 'ana@example.org'))
+  const visit = await fromApp(s.base)
+  assert.equal(visit.back.status, 200)
+  assert.equal(visit.back.headers.get('cache-control'), 'no-store')
+  assert.ok(visit.code)
+  assert.ok(!/session/.test(visit.back.headers.getSetCookie().join()), 'no session for the browser')
+  const answer = await post(`${s.base}/api/auth/google/app`, { code: visit.code, secret })
+  assert.equal(answer.status, 204)
+  const cookie = answer.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  assert.equal((await s.me(cookie))?.id, byCode?.id)
+  assert.ok(answer.headers.getSetCookie().every((c) => /HttpOnly/i.test(c)))
+  // The link works once.
+  assert.equal((await post(`${s.base}/api/auth/google/app`, { code: visit.code, secret })).status, 401)
+})
+
+test('a link caught by someone else opens nothing, and its session ends', async () => {
+  const s = await serve()
+  const sessions = () => Number(s.accounts.db.prepare('SELECT count(*) AS n FROM session').get()?.n)
+  const { code } = await fromApp(s.base)
+  assert.equal(sessions(), 1)
+  const caught = await post(`${s.base}/api/auth/google/app`, { code, secret: 'a guess' })
+  assert.deepEqual([caught.status, caught.headers.getSetCookie()], [401, []])
+  assert.equal((await post(`${s.base}/api/auth/google/app`, { code, secret })).status, 401, 'one wrong guess uses it up')
+  for (let i = 0; i < 50 && sessions() > 0; i++) await new Promise((done) => setTimeout(done, 20))
+  assert.equal(sessions(), 0)
+})
+
+test('a visit begun by the app and given up does not touch the next one in the browser', async () => {
+  const s = await serve()
+  const given = await fetch(`${s.base}/api/auth/google/app?challenge=${challenge}`, { redirect: 'manual' })
+  const mark = given.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => c?.startsWith('circle.app='))
+  assert.ok(mark)
+  const start = await post(`${s.base}/api/auth/google`, {})
+  const state = new URL(((await start.json()) as { url: string }).url).searchParams.get('state')
+  const cookie = [mark, ...start.headers.getSetCookie().map((c) => c.split(';')[0])].join('; ')
+  const back = await fetch(`${s.base}/api/auth/callback/google?code=abc&state=${state}`, { headers: { cookie }, redirect: 'manual' })
+  assert.deepEqual([back.status, back.headers.get('location')], [302, '/'])
+  assert.ok(/session_token/.test(back.headers.getSetCookie().join()))
+})
+
+test('a refusal leads back to the app too, and nothing strange gets into the page', async () => {
+  const s = await serve()
+  const refused = await fromApp(s.base, { answer: 'error=access_denied' })
+  assert.match(refused.page, /intent:\/\/signin\?error=google#/)
+  assert.equal(refused.code, '')
+  person = { sub: '9', email: 'ana@example.org', email_verified: false }
+  const unproved = await fromApp(s.base)
+  person = { sub: '1', email: 'ana@example.org', email_verified: true }
+  assert.match(unproved.page, /error=google/)
+  for (const bad of ['', '?challenge=short', `?challenge=${encodeURIComponent('"><script>')}${'a'.repeat(33)}`]) {
+    assert.equal((await fetch(`${s.base}/api/auth/google/app${bad}`, { redirect: 'manual' })).status, 400)
+  }
+})
+
 test('without keys there is no such way in', async () => {
   const s = await serve(null)
   assert.equal((await post(`${s.base}/api/auth/google`, {})).status, 404)
+  assert.equal((await post(`${s.base}/api/auth/google/app`, { code: 'a', secret })).status, 404)
 })
 
 test('the name used last time is remembered, and goes with the account', async () => {

@@ -28,6 +28,12 @@ put the new build there.
 Or take it from GitHub: unzip the artifact, open `app-debug.apk` on the phone and allow installing from that source.
 With a cable: `adb install -r app-debug.apk`.
 
+## Signing in with Google
+
+Google refuses to open inside other apps. So the app opens the phone's browser, and a link brings the person back with a
+code that works once, for two minutes, and only for the app that asked (`src/server/app-door.ts`). It uses the same
+Google keys as the site and doesn't depend on how the APK is signed.
+
 ## Known limits
 
 - It is a debug build signed with a throwaway key, new on every run. If an update refuses to install, uninstall the old

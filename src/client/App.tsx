@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
+import { type SignInError, backFromGoogle, deleteAccount, loadAccount, signOut, useAccount } from './account.ts'
 import { AccountPage } from './AccountPage.tsx'
 import { Agreement } from './Agreement.tsx'
 import { type Refusal, book, cancelBooking, enterAgain, makeCircle, practice } from './api.ts'
@@ -16,7 +16,7 @@ import { Removed, Replaced, RoomView } from './RoomView.tsx'
 import { Tabs } from './Screens.tsx'
 import { SignIn } from './SignIn.tsx'
 import { type Session, sessionSlot } from './storage.ts'
-import { forgetAllReminders, forgetReminders } from './native.ts'
+import { forgetAllReminders, forgetReminders, onLinkBack } from './native.ts'
 import { forgetCircle, rememberCircle, useNav } from './nav.ts'
 import { setPhoneReminders, usePlannedReminders } from './reminders.ts'
 import { useCircles } from './useCircles.ts'
@@ -45,13 +45,20 @@ export function App() {
   const [removed, setRemoved] = useState(false)
   const room = useRoom(session)
   /** Google has sent the person back without letting them in: the sign-in screen says so. */
-  const [refused, setRefused] = useState<'google' | 'slow-down' | null>(() => {
+  const [refused, setRefused] = useState<{ error: SignInError } | null>(() => {
     const error = new URLSearchParams(location.search).get('error')
-    return error === null ? null : error === 'slow-down' ? error : 'google'
+    return error === null ? null : { error: error === 'slow-down' ? error : 'google' }
   })
   useEffect(() => {
-    if (refused) toTab('you')
+    // In the app the person may still be on their way into a circle, with the sign-in screen open there.
+    if (refused && !place.agree) toTab('you')
   }, [refused, toTab])
+  useEffect(() => {
+    onLinkBack(async (link) => {
+      const error = await backFromGoogle(link)
+      if (error) setRefused({ error })
+    })
+  }, [])
   // What one person was doing here is nothing to the next.
   useEffect(() => {
     if (account === undefined) return
@@ -200,7 +207,7 @@ export function App() {
   if (!inside && !front) {
     const { agree } = place
     if (agree) {
-      if (!account && agree.to !== 'alone') return <SignIn onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
+      if (!account && agree.to !== 'alone') return <SignIn failed={refused} onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
       const claim = async (name: string) => {
         const result: { circleId?: string; key: string } | Refusal =
           agree.to === 'alone'

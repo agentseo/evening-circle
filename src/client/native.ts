@@ -15,6 +15,11 @@ interface Plugins {
     writeFile(options: { path: string; data: string; directory: 'CACHE'; encoding: 'utf8' }): Promise<{ uri: string }>
   }
   Share?: { share(options: { files: string[] } | { text: string; url: string }): Promise<unknown> }
+  Browser?: { open(options: { url: string }): Promise<void> }
+  App?: {
+    addListener(event: 'appUrlOpen', heard: (opened: { url: string }) => void): unknown
+    getLaunchUrl(): Promise<{ url: string } | undefined>
+  }
   KeepAwake?: { keepAwake(): Promise<void>; allowSleep(): Promise<void> }
 }
 
@@ -44,6 +49,28 @@ function reminderId(circleId: string, before: number): number {
 /** True inside the Android app. Everything below does nothing and answers false in a browser. */
 export function isApp(): boolean {
   return capacitor()?.isNativePlatform?.() === true
+}
+
+/** The first builds of the app could not leave for the browser and come back. */
+export const canLeaveForBrowser = (): boolean => !!(plugins()?.Browser && plugins()?.App)
+
+/** Opens the page over the app, in the phone's own browser. */
+export async function openInBrowser(url: string): Promise<boolean> {
+  try {
+    await plugins()?.Browser?.open({ url })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Hears the links that lead back into the app, also the one that has just started it. */
+export function onLinkBack(heard: (url: URL) => void): void {
+  const app = plugins()?.App
+  if (!app) return
+  const pass = (opened: { url: string } | undefined) => opened && URL.canParse(opened.url) && heard(new URL(opened.url))
+  app.addListener('appUrlOpen', pass)
+  void app.getLaunchUrl().then(pass, () => undefined)
 }
 
 /** Where the Android app could be offered: an Android phone, a computer, or nowhere (an iPhone, or the app itself). */

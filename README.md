@@ -121,6 +121,7 @@ npm run test:own     # private circles by a link, open ones that never share a t
 npm run test:alone   # an evening with nobody else in it
 npm run test:app     # the first page for guests and members, reminders
 npm run test:diary   # the diary as a list and a calendar
+npm run test:google  # signing in with Google from the Android app
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:host    # a host removes the person who is speaking
 LIVEKIT_SERVER=/path/to/livekit-server npm run test:voice   # two people pass the microphone
 ```

@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react'
-import { type SignInError, goToGoogle, sendCode, signIn, useAccount } from './account.ts'
-import { isApp } from './native.ts'
+import { type SignInError, goToGoogle, goToGoogleFromApp, sendCode, signIn, useAccount } from './account.ts'
+import { canLeaveForBrowser, isApp } from './native.ts'
 import { forgetCircle } from './nav.ts'
 import { Top } from './Screens.tsx'
 import { words } from './words.ts'
@@ -8,8 +8,8 @@ import { words } from './words.ts'
 const RESEND_S = 30
 
 interface SignInProps {
-  /** Google has just sent the person back without letting them in. */
-  failed?: SignInError | null
+  /** Google has just sent the person back without letting them in. A new object each time, so that it is said again. */
+  failed?: { error: SignInError } | null
   /** Called before leaving for Google, to remember what the person came for. */
   onLeave?: () => void
   onBack?: () => void
@@ -25,7 +25,12 @@ export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
   const [code, setCode] = useState('')
   const [wait, setWait] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<SignInError | null>(failed)
+  const [error, setError] = useState<SignInError | null>(failed?.error ?? null)
+
+  // In the app the answer comes while this screen is already open.
+  useEffect(() => {
+    if (failed) setError(failed.error)
+  }, [failed])
 
   useEffect(() => {
     if (wait <= 0) return
@@ -79,8 +84,8 @@ export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
       ) : sentTo === null ? (
         <>
           <p>{words.signIn.why}</p>
-          {/* Google refuses to open inside other apps. */}
-          {google && !isApp() && (
+          {/* Google refuses to open inside other apps, so ours has to leave for the browser. */}
+          {google && (!isApp() || canLeaveForBrowser()) && (
             <>
               <button
                 type="button"
@@ -88,10 +93,10 @@ export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true)
-                  const failed = await goToGoogle(onLeave)
+                  const failed = isApp() ? await goToGoogleFromApp() : await goToGoogle(onLeave)
                   setError(failed)
-                  // Otherwise the page is already leaving, and a second tap would spoil the first.
-                  if (failed) setBusy(false)
+                  // In a browser the page is already leaving, and a second tap would spoil the first.
+                  if (failed || isApp()) setBusy(false)
                 }}
               >
                 {words.signIn.google}
