@@ -53,6 +53,7 @@ export function App() {
     // In the app the person may still be on their way into a circle, with the sign-in screen open there.
     if (refused && !place.agree) toTab('you')
   }, [refused, toTab])
+  const said = useCallback(() => setRefused(null), [])
   useEffect(() => {
     onLinkBack(async (link) => {
       const error = await backFromGoogle(link)
@@ -191,7 +192,7 @@ export function App() {
     return <DiaryPage claim={account?.diary ?? null} onOpen={(id) => open({ tab, entry: id })} tabs={tabs} />
   }
   if (tab === 'you') {
-    if (!account) return <SignIn failed={refused} tabs={tabs} />
+    if (!account) return <SignIn failed={refused} onSaid={said} tabs={tabs} />
     return (
       <AccountPage
         key={account.id}
@@ -207,7 +208,7 @@ export function App() {
   if (!inside && !front) {
     const { agree } = place
     if (agree) {
-      if (!account && agree.to !== 'alone') return <SignIn failed={refused} onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
+      if (!account && agree.to !== 'alone') return <SignIn failed={refused} onSaid={said} onLeave={() => agree.to === 'join' && rememberCircle(agree.circle)} onBack={back} />
       const claim = async (name: string) => {
         const result: { circleId?: string; key: string } | Refusal =
           agree.to === 'alone'

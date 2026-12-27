@@ -10,6 +10,8 @@ const RESEND_S = 30
 interface SignInProps {
   /** Google has just sent the person back without letting them in. A new object each time, so that it is said again. */
   failed?: { error: SignInError } | null
+  /** It has been said, and need not be said again on the next visit. */
+  onSaid?: () => void
   /** Called before leaving for Google, to remember what the person came for. */
   onLeave?: () => void
   onBack?: () => void
@@ -17,7 +19,7 @@ interface SignInProps {
 }
 
 /** An address, then the code sent to it. Success is heard through the account itself. */
-export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
+export function SignIn({ failed = null, onSaid, onLeave, onBack, tabs }: SignInProps) {
   const { canSignIn, google } = useAccount()
   const [email, setEmail] = useState('')
   /** The address a code went to, or null while none has. */
@@ -29,8 +31,10 @@ export function SignIn({ failed = null, onLeave, onBack, tabs }: SignInProps) {
 
   // In the app the answer comes while this screen is already open.
   useEffect(() => {
-    if (failed) setError(failed.error)
-  }, [failed])
+    if (!failed) return
+    setError(failed.error)
+    onSaid?.()
+  }, [failed, onSaid])
 
   useEffect(() => {
     if (wait <= 0) return

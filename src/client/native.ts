@@ -16,10 +16,7 @@ interface Plugins {
   }
   Share?: { share(options: { files: string[] } | { text: string; url: string }): Promise<unknown> }
   Browser?: { open(options: { url: string }): Promise<void> }
-  App?: {
-    addListener(event: 'appUrlOpen', heard: (opened: { url: string }) => void): unknown
-    getLaunchUrl(): Promise<{ url: string } | undefined>
-  }
+  App?: { addListener(event: 'appUrlOpen', heard: (opened: { url: string }) => void): unknown }
   KeepAwake?: { keepAwake(): Promise<void>; allowSleep(): Promise<void> }
 }
 
@@ -64,13 +61,9 @@ export async function openInBrowser(url: string): Promise<boolean> {
   }
 }
 
-/** Hears the links that lead back into the app, also the one that has just started it. */
+/** Hears the links that lead back into the app. The one that has just started it is kept until somebody listens. */
 export function onLinkBack(heard: (url: URL) => void): void {
-  const app = plugins()?.App
-  if (!app) return
-  const pass = (opened: { url: string } | undefined) => opened && URL.canParse(opened.url) && heard(new URL(opened.url))
-  app.addListener('appUrlOpen', pass)
-  void app.getLaunchUrl().then(pass, () => undefined)
+  plugins()?.App?.addListener('appUrlOpen', ({ url }) => URL.canParse(url) && heard(new URL(url)))
 }
 
 /** Where the Android app could be offered: an Android phone, a computer, or nowhere (an iPhone, or the app itself). */

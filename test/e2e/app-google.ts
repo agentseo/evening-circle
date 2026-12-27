@@ -43,9 +43,13 @@ async function openApp(old = false) {
     const Plugins = {
       Browser: { open: async ({ url }: { url: string }) => void phone.opened.push(url) },
       App: {
-        addListener: (_: string, heard: Phone['heard'][number]) => void phone.heard.push(heard),
-        // The link that started the app, if Android had dropped it meanwhile.
-        getLaunchUrl: async () => (sessionStorage.launch ? { url: sessionStorage.launch as string } : undefined),
+        // As in Capacitor: the link that started the app waits for the first listener and is told once.
+        addListener: (_: string, heard: Phone['heard'][number]) => {
+          phone.heard.push(heard)
+          const launch = sessionStorage.launch as string | undefined
+          sessionStorage.removeItem('launch')
+          if (launch) setTimeout(() => heard({ url: launch }))
+        },
       },
     }
     Object.assign(globalThis, { phone, Capacitor: { isNativePlatform: () => true, Plugins: old ? {} : Plugins } })
@@ -93,6 +97,12 @@ try {
     await comeBack(phone, link)
     await refusal.waitFor()
   }
+  // What was said once is not said again on the next visit.
+  const tab = (name: string) => phone.getByRole('navigation').getByRole('button', { name }).click()
+  await tab('Circle')
+  await tab('You')
+  await google(phone).waitFor()
+  assert.equal(await refusal.count(), 0)
   const link = await throughBrowser(await begin(phone), 'code=abc', 'google-3-back')
   await comeBack(phone, link)
   await google(phone).waitFor({ state: 'detached' })

@@ -58,12 +58,12 @@ export class AppDoor {
 export const markOf = (state: string, challenge: string, secure: boolean) =>
   `${MARK}=${state}.${challenge}; Path=${MARK_PATH}; Max-Age=600; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
 
+/** Looks for the mark of exactly this visit: a neighbouring subdomain may have left a cookie with the same name. */
 export function challengeIn(cookie: string, state: string | null): string | null {
-  const mark = cookie.split(/;\s*/).find((c) => c.startsWith(`${MARK}=`))?.slice(MARK.length + 1)
-  const dot = mark?.lastIndexOf('.') ?? -1
-  if (!mark || !state || dot < 0 || mark.slice(0, dot) !== state) return null
-  const challenge = mark.slice(dot + 1)
-  return new RegExp(CHALLENGE).test(challenge) ? challenge : null
+  if (!state) return null
+  const mark = `${MARK}=${state}.`
+  const challenge = cookie.split(/;\s*/).find((c) => c.startsWith(mark))?.slice(mark.length)
+  return challenge && new RegExp(CHALLENGE).test(challenge) ? challenge : null
 }
 
 /**

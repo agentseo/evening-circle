@@ -94,7 +94,8 @@ async function fromApp(base: string, { state = (s: string) => s, answer = 'code=
   assert.equal(start.status, 302)
   const url = new URL(start.headers.get('location') ?? '')
   assert.equal(url.host, 'accounts.google.com')
-  const browser = start.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+  // A neighbouring subdomain has left a cookie with the same name.
+  const browser = ['circle.app=x', ...start.headers.getSetCookie().map((c) => c.split(';')[0])].join('; ')
   const back = await fetch(`${base}/api/auth/callback/google?${answer}&state=${state(url.searchParams.get('state') ?? '')}`, { headers: { cookie: browser }, redirect: 'manual' })
   const page = await back.text()
   return { back, page, browser, code: /intent:\/\/signin\?code=([\w-]+)#Intent;scheme=ru\.agentseo\.circle;package=ru\.agentseo\.circle;end/.exec(page)?.[1] ?? '' }
